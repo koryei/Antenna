@@ -18,6 +18,7 @@ import com.koryei.antenna.portal.IdentityDefaults
 import com.koryei.antenna.settings.createSettingsStore
 import com.koryei.antenna.settings.historyKey
 import java.util.concurrent.TimeUnit
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 
 @UnstableApi
@@ -37,18 +38,31 @@ class AntennaApp : Application(), SingletonImageLoader.Factory {
             .build()
     }
 
+    /** The viewer's User-Agent, filled in once signed in. Logos and posters are asked for with it too. */
+    @Volatile
+    var imageUserAgent: String = IdentityDefaults.USER_AGENT
+
     override fun onCreate() {
         super.onCreate()
         routeMedia3Logs()
     }
 
+    /**
+     * Pictures and the portal's own answers usually come from one server. A queue of their own, and
+     * less patience, stops a handful of dead logo links from holding up playback.
+     */
+    fun imageClient(): OkHttpClient = http.newBuilder()
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 4 })
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            chain.proceed(chain.request().newBuilder().header("User-Agent", imageUserAgent).build())
+        }
+        .build()
+
     /** Logos and posters: bounded caches, because the stick has little memory and storage. */
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val images = http.newBuilder()
-            .addInterceptor { chain ->
-                chain.proceed(chain.request().newBuilder().header("User-Agent", IdentityDefaults.USER_AGENT).build())
-            }
-            .build()
+        val images = imageClient()
         return ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { images })) }
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }

@@ -376,6 +376,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         listingJob?.cancel()
         _listings.value = emptyMap()
         val portal = PortalClient(settings, app.http).also { client = it }
+        app.imageUserAgent = Template(settings, System::currentTimeMillis).fill(settings.userAgent)
         library.adopt("${PortalUrl.normalize(settings.portalUrl)?.load} ${settings.mac}".hashCode().toString())
         portal.connect()
         if (openLastPending) openLast()
