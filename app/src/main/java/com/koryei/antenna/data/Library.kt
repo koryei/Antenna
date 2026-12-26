@@ -8,38 +8,76 @@ import com.koryei.antenna.portal.PortalClient
 import com.koryei.antenna.portal.PortalException
 import com.koryei.antenna.portal.Programme
 import com.koryei.antenna.portal.Title
-import kotlinx.serialization.json.Json
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
 
 private fun ChannelRow.toChannel() = Channel(id, number, name, genreId, cmd, logo)
 
 fun savedKey(kind: Kind, id: String) = "${kind.api}:$id"
 
 /** Everything kept on the device about one portal: the cache and the viewer's own lists. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class Library(
-    private val db: AntennaDb,
+    db: AntennaDb,
+    private val vault: Vault,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val cache = db.cache()
-    private val user = db.user()
+    private val entries = db.history()
 
     /** When each channel's guide was last asked for, so a channel without one is not asked again soon. */
     private val guideAskedAt = HashMap<String, Long>()
 
     val channels: Flow<List<Channel>> = cache.channels().map { rows -> rows.map { it.toChannel() } }
-    val saved: Flow<List<SavedRow>> = user.saved()
-    val recents: Flow<List<RecentRow>> = user.recents()
-    val progress: Flow<List<ProgressRow>> = user.progress()
+    val saved: Flow<List<SavedRow>> = list(Lists.SAVED, -1, SavedRow.serializer())
+    val recents: Flow<List<RecentRow>> = list(Lists.RECENT, RECENT_LIMIT, RecentRow.serializer())
+    val progress: Flow<List<ProgressRow>> = list(Lists.PROGRESS, PROGRESS_LIMIT, ProgressRow.serializer())
+
+    private fun <T> list(name: String, limit: Int, serializer: KSerializer<T>): Flow<List<T>> =
+        cache.owner().distinctUntilChanged()
+            .flatMapLatest { owner -> if (owner == null) flowOf(emptyList()) else entries.rows(owner, name, limit) }
+            .map { rows -> rows.mapNotNull { read(it, serializer) } }
+            .flowOn(Dispatchers.IO)
+
+    /** An entry that cannot be decrypted is left in place and skipped. */
+    private fun <T> read(row: VaultRow, serializer: KSerializer<T>): T? = try {
+        vault.read(row, serializer)
+    } catch (e: Exception) {
+        AppLog.e("history entry could not be read: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /** Runs [block] for the current portal. A Keystore fault loses one change, not the app. */
+    private suspend fun <T> change(otherwise: T, block: suspend (owner: String) -> T): T =
+        withContext(Dispatchers.IO) {
+            try {
+                cache.meta(OWNER)?.let { block(it) } ?: otherwise
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("history could not be changed: ${e.javaClass.simpleName}")
+                otherwise
+            }
+        }
 
     fun categories(kind: Kind): Flow<List<Category>> =
         cache.categories(kind.api).map { rows -> rows.map { Category(it.id, it.title) } }
 
-    /** Cached lists and the viewer's lists belong to one portal and MAC; drop them if either changes. */
+    /** Cached lists belong to one portal and MAC. The viewer's lists are filed by both and kept. */
     suspend fun adopt(owner: String) {
         val previous = cache.meta(OWNER)
         if (previous == owner) return
-        if (previous != null) db.clearAllTables()
+        if (previous != null) cache.clearCache()
         guideAskedAt.clear()
         cache.putMeta(MetaRow(OWNER, owner))
     }
@@ -90,33 +128,47 @@ class Library(
         return Rules.nowAndNext(rows.map { Programme(it.start, it.stop, it.title, it.description) }, now)
     }
 
-    suspend fun markWatched(channelId: String) = user.addRecent(RecentRow(channelId, clock()))
+    suspend fun markWatched(channelId: String) = change(Unit) { owner ->
+        val now = clock()
+        entries.put(vault.row(owner, Lists.RECENT, channelId, now, RecentRow.serializer(), RecentRow(channelId, now)))
+    }
 
     /** Adds to My List, or removes if already there. Returns true if it is now saved. */
-    suspend fun toggleSaved(kind: Kind, id: String, name: String, image: String, payload: String = ""): Boolean {
-        val key = savedKey(kind, id)
-        return if (user.isSaved(key) > 0) {
-            user.unsave(key)
-            false
-        } else {
-            user.save(SavedRow(key, kind.api, id, name, image, payload, clock()))
-            true
+    suspend fun toggleSaved(kind: Kind, id: String, name: String, image: String, payload: String = ""): Boolean =
+        change(false) { owner ->
+            val key = savedKey(kind, id)
+            if (entries.row(owner, Lists.SAVED, vault.id(key)) != null) {
+                entries.remove(owner, Lists.SAVED, vault.id(key))
+                false
+            } else {
+                val row = SavedRow(key, kind.api, id, name, image, payload, clock())
+                entries.put(vault.row(owner, Lists.SAVED, key, row.addedAt, SavedRow.serializer(), row))
+                true
+            }
         }
-    }
 
     suspend fun toggleSaved(title: Title) =
         toggleSaved(title.kind, title.id, title.name, title.poster, Json.encodeToString(Title.serializer(), title))
 
-    suspend fun progressFor(key: String): ProgressRow? = user.progressFor(key)
+    suspend fun progressFor(key: String): ProgressRow? = change(null) { owner ->
+        entries.row(owner, Lists.PROGRESS, vault.id(key))?.let { read(it, ProgressRow.serializer()) }
+    }
 
     /** Remembers the position, or forgets it once the end is reached. */
-    suspend fun saveProgress(row: ProgressRow) {
-        if (Rules.isFinished(row.positionMs, row.durationMs)) user.removeProgress(row.key)
-        else if (Rules.canResume(row.positionMs, row.durationMs)) user.saveProgress(row.copy(updatedAt = clock()))
+    suspend fun saveProgress(row: ProgressRow) = change(Unit) { owner ->
+        if (Rules.isFinished(row.positionMs, row.durationMs)) {
+            entries.remove(owner, Lists.PROGRESS, vault.id(row.key))
+        } else if (Rules.canResume(row.positionMs, row.durationMs)) {
+            val now = clock()
+            val saved = row.copy(updatedAt = now)
+            entries.put(vault.row(owner, Lists.PROGRESS, row.key, now, ProgressRow.serializer(), saved))
+        }
     }
 
     private companion object {
         const val OWNER = "owner"
+        const val RECENT_LIMIT = 20
+        const val PROGRESS_LIMIT = 30
         const val SEARCH_LIMIT = 100
         const val GUIDE_RETRY_MS = 10 * 60_000L
         const val STALE_SECONDS = 6 * 3600L

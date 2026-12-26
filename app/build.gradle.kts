@@ -24,8 +24,8 @@ android {
         // 25 = Fire OS 6, the oldest version supported until the stick's version is confirmed.
         minSdk = 25
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     signingConfigs {
@@ -58,6 +58,11 @@ android {
     }
 }
 
+// The database's shape at every version, kept in git so upgrades can be tested.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -83,4 +88,5 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.robolectric)
 }

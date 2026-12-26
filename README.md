@@ -70,6 +70,15 @@ Settings → Advanced request identity (`IdentityDefaults` in the source).
 H.264 frames are found from access unit delimiters. A stream without them shows no picture, so after
 8 seconds the same link is reopened with frames found from slice headers.
 
+## What is kept on the device
+
+- Portal settings, My List, Recently Watched and resume points are encrypted with keys protected by
+  the Android Keystore. The cached channel list and guide are not.
+- Lists are filed by portal and MAC: changing either hides them, changing back restores them.
+- Android backup and device-to-device copy are off.
+- Database changes need a migration in `data/Migrations.kt` and the schema file in `app/schemas`.
+  There is no fallback that drops tables.
+
 ## Captions
 
 One button, Menu (≡). Until it is pressed, the app follows the television's caption setting, and it

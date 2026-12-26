@@ -13,7 +13,9 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
 
 @Entity(tableName = "categories", primaryKeys = ["kind", "id"])
 data class CategoryRow(val kind: String, val id: String, val title: String, val position: Int)
@@ -35,9 +37,9 @@ data class ChannelRow(
 data class ChannelFts(val name: String)
 
 /** "My List": channels, movies and series the viewer saved. */
-@Entity(tableName = "saved")
+@Serializable
 data class SavedRow(
-    @PrimaryKey val key: String,
+    val key: String,
     val kind: String,
     val itemId: String,
     val name: String,
@@ -47,8 +49,8 @@ data class SavedRow(
     val addedAt: Long,
 )
 
-@Entity(tableName = "recents")
-data class RecentRow(@PrimaryKey val channelId: String, val watchedAt: Long)
+@Serializable
+data class RecentRow(val channelId: String, val watchedAt: Long)
 
 @Entity(tableName = "programmes", primaryKeys = ["channelId", "start"])
 data class ProgrammeRow(
@@ -60,9 +62,9 @@ data class ProgrammeRow(
 )
 
 /** Where a movie or episode was left. [key] identifies the movie or the episode. */
-@Entity(tableName = "progress")
+@Serializable
 data class ProgressRow(
-    @PrimaryKey val key: String,
+    val key: String,
     val kind: String,
     /** The movie, or the series the episode belongs to. */
     val titleId: String,
@@ -129,6 +131,23 @@ abstract class CacheDao {
     @Query("DELETE FROM programmes WHERE channelId = :channelId OR stop < :before")
     abstract suspend fun deleteProgrammes(channelId: String, before: Long)
 
+    @Query("DELETE FROM categories")
+    protected abstract suspend fun deleteAllCategories()
+
+    @Query("DELETE FROM programmes")
+    protected abstract suspend fun deleteAllProgrammes()
+
+    /** Forgets what was fetched from the portal. The viewer's own lists are not touched. */
+    @Transaction
+    open suspend fun clearCache() {
+        deleteAllCategories()
+        deleteChannels()
+        deleteAllProgrammes()
+    }
+
+    @Query("SELECT value FROM meta WHERE `key` = 'owner'")
+    abstract fun owner(): Flow<String?>
+
     @Query("SELECT value FROM meta WHERE `key` = :key")
     abstract suspend fun meta(key: String): String?
 
@@ -136,55 +155,28 @@ abstract class CacheDao {
     abstract suspend fun putMeta(row: MetaRow)
 }
 
-@Dao
-interface UserDao {
-    @Query("SELECT * FROM saved ORDER BY addedAt DESC")
-    fun saved(): Flow<List<SavedRow>>
-
-    @Query("SELECT COUNT(*) FROM saved WHERE `key` = :key")
-    suspend fun isSaved(key: String): Int
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun save(row: SavedRow)
-
-    @Query("DELETE FROM saved WHERE `key` = :key")
-    suspend fun unsave(key: String)
-
-    @Query("SELECT * FROM recents ORDER BY watchedAt DESC LIMIT 20")
-    fun recents(): Flow<List<RecentRow>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun addRecent(row: RecentRow)
-
-    @Query("SELECT * FROM progress ORDER BY updatedAt DESC LIMIT 30")
-    fun progress(): Flow<List<ProgressRow>>
-
-    @Query("SELECT * FROM progress WHERE `key` = :key")
-    suspend fun progressFor(key: String): ProgressRow?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveProgress(row: ProgressRow)
-
-    @Query("DELETE FROM progress WHERE `key` = :key")
-    suspend fun removeProgress(key: String)
-}
-
 @Database(
     entities = [
-        CategoryRow::class, ChannelRow::class, ChannelFts::class, SavedRow::class,
-        RecentRow::class, ProgrammeRow::class, ProgressRow::class, MetaRow::class,
+        CategoryRow::class, ChannelRow::class, ChannelFts::class, ProgrammeRow::class,
+        MetaRow::class, VaultRow::class,
     ],
-    version = 1,
-    exportSchema = false,
+    version = 2,
+    exportSchema = true,
 )
 abstract class AntennaDb : RoomDatabase() {
     abstract fun cache(): CacheDao
-    abstract fun user(): UserDao
+    abstract fun history(): VaultDao
 
     companion object {
-        fun create(context: Context): AntennaDb =
-            Room.databaseBuilder(context, AntennaDb::class.java, "antenna.db")
-                .fallbackToDestructiveMigration(dropAllTables = true)
+        fun create(context: Context, vault: Vault, name: String = "antenna.db"): AntennaDb =
+            Room.databaseBuilder(context, AntennaDb::class.java, name)
+                .addMigrations(*migrations(vault))
+                .addCallback(object : Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        // Clears the write-ahead log, which may still hold rows as they were before encryption.
+                        db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+                    }
+                })
                 .build()
     }
 }

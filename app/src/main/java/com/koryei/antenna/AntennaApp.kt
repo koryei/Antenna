@@ -12,9 +12,11 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.koryei.antenna.data.AntennaDb
 import com.koryei.antenna.data.Library
+import com.koryei.antenna.data.Vault
 import com.koryei.antenna.player.routeMedia3Logs
 import com.koryei.antenna.portal.IdentityDefaults
 import com.koryei.antenna.settings.createSettingsStore
+import com.koryei.antenna.settings.historyKey
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -22,7 +24,10 @@ import okhttp3.OkHttpClient
 class AntennaApp : Application(), SingletonImageLoader.Factory {
     val settingsStore by lazy { createSettingsStore(this) }
 
-    val library by lazy { Library(AntennaDb.create(this)) }
+    val library by lazy {
+        val vault = Vault { historyKey(this) }
+        Library(AntennaDb.create(this, vault), vault)
+    }
 
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
