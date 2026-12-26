@@ -76,7 +76,8 @@ fun AntennaRoot(viewModel: AppViewModel) {
                 BackHandler(enabled = state.stack.size > 1) { viewModel.back() }
                 screens.SaveableStateProvider(route.key) {
                     CompositionLocalProvider(LocalFocusMemory provides focus, LocalScreenKey provides route.key) {
-                        remember { focus.enter(route.key) }
+                        // Before the screen composes, so its elements know whether to claim focus.
+                        remember(route.key) { route.key.also(focus::enter) }
                         LaunchedEffect(Unit) {
                             repeat(3) { withFrameNanos {} }
                             focus.settle(route.key)

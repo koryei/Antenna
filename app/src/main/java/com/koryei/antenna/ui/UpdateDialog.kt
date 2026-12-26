@@ -34,9 +34,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Text
 
 /** Everything the viewer is asked about updates. Back always means "not now". */
+@UnstableApi
 @Composable
 fun UpdateDialog(state: UpdateState, viewModel: AppViewModel) {
     if (state == UpdateState.Hidden) return
