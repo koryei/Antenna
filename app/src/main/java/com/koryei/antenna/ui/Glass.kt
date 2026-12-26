@@ -2,8 +2,6 @@ package com.koryei.antenna.ui
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -19,9 +17,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -91,7 +89,13 @@ import kotlinx.coroutines.withContext
  */
 
 /** What the background is made from. [isLogo] artwork washes the screen with its colours. */
-data class Art(val name: String, val url: String = "", val isLogo: Boolean = false)
+data class Art(
+    val name: String,
+    val url: String = "",
+    val isLogo: Boolean = false,
+    /** Off where the page is full of words: the colour stays, the logo does not. */
+    val shown: Boolean = true,
+)
 
 @Stable
 class Scenery {
@@ -150,9 +154,26 @@ private fun blurred(source: Bitmap, radius: Int): ImageBitmap {
     return Bitmap.createBitmap(pixels, source.width, source.height, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-/** Where artwork sits: a poster fills the upper right, a wide picture the whole screen. */
-private const val POSTER_WIDTH = 0.46f
-private const val POSTER_HEIGHT = 0.74f
+/** Where artwork sits: a poster fills the right from top to bottom, a wide picture the whole screen. */
+private const val POSTER_WIDTH = 0.6f
+
+/** The hue a logo is mostly made of, so a channel is lit in its own colour. Null for a black or white one. */
+private fun leadingHue(logo: Bitmap): Float? {
+    val pixels = IntArray(logo.width * logo.height)
+    logo.getPixels(pixels, 0, logo.width, 0, 0, logo.width, logo.height)
+    val weight = FloatArray(24)
+    val hsv = FloatArray(3)
+    var opaque = 0
+    for (index in pixels.indices step 5) {
+        val pixel = pixels[index]
+        if (pixel ushr 24 < 128) continue
+        opaque++
+        android.graphics.Color.colorToHSV(pixel, hsv)
+        if (hsv[1] > 0.25f && hsv[2] > 0.25f) weight[(hsv[0] / 15f).toInt().coerceIn(0, 23)] += hsv[1] * hsv[2]
+    }
+    val best = weight.indices.maxByOrNull { weight[it] } ?: return null
+    return if (weight[best] > opaque * 0.06f) best * 15f + 7.5f else null
+}
 
 private class Painted(val art: Art, val poster: Boolean, val wash: ImageBitmap, val frost: ImageBitmap)
 
@@ -163,11 +184,14 @@ private fun paint(art: Art, image: Bitmap?): Painted {
     val poster = usable && !art.isLogo && image!!.width < image.height * 1.2f
     val base = createBitmap(PICTURE_WIDTH, PICTURE_HEIGHT)
     val canvas = android.graphics.Canvas(base)
+    val hue = if (usable && art.isLogo) leadingHue(image!!) else null
+    val (bright, dark) = if (hue != null) {
+        Color.hsl(hue, 0.55f, 0.30f) to Color.hsl(hue, 0.45f, 0.05f)
+    } else {
+        tint(art.name, 0.26f) to tint(art.name, 0.05f)
+    }
     val wash = Paint().apply {
-        shader = LinearGradient(
-            width, 0f, 0f, height,
-            tint(art.name, if (art.isLogo) 0.22f else 0.30f).toArgb(), tint(art.name, 0.05f).toArgb(), Shader.TileMode.CLAMP,
-        )
+        shader = LinearGradient(width, 0f, width * 0.2f, height, bright.toArgb(), dark.toArgb(), Shader.TileMode.CLAMP)
     }
     canvas.drawRect(0f, 0f, width, height, wash)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -188,7 +212,7 @@ private fun paint(art: Art, image: Bitmap?): Painted {
     val soft = blurred(base, 16)
     if (usable && !art.isLogo) {
         if (poster) {
-            cover(canvas, width * (1 - POSTER_WIDTH), width * POSTER_WIDTH, height * POSTER_HEIGHT)
+            cover(canvas, width * (1 - POSTER_WIDTH), width * POSTER_WIDTH, height)
         } else {
             cover(canvas, 0f, width, height)
         }
@@ -212,12 +236,12 @@ private fun Modifier.dissolve(left: Float, bottom: Float) =
 @Composable
 private fun BoxScope.Artwork(painted: Painted) {
     val art = painted.art
-    if (art.url.isEmpty()) return
+    if (art.url.isEmpty() || !art.shown) return
     val place = when {
-        art.isLogo -> Modifier.align(Alignment.TopEnd).padding(top = 116.dp, end = 72.dp).size(280.dp, 140.dp)
+        art.isLogo -> Modifier.align(Alignment.TopEnd).padding(top = 122.dp, end = 84.dp).size(320.dp, 160.dp)
         // The middle of a poster: a title printed at its head or foot would only repeat ours.
-        painted.poster -> Modifier.align(Alignment.TopEnd).fillMaxWidth(POSTER_WIDTH).fillMaxHeight(POSTER_HEIGHT)
-            .dissolve(left = 0.5f, bottom = 0.45f)
+        painted.poster -> Modifier.align(Alignment.TopEnd).fillMaxWidth(POSTER_WIDTH).fillMaxHeight()
+            .dissolve(left = 0.6f, bottom = 0.42f)
         else -> Modifier.fillMaxSize().dissolve(left = 0.5f, bottom = 0.55f)
     }
     AsyncImage(
@@ -249,8 +273,8 @@ fun SceneryLayer(scenery: Scenery, modifier: Modifier = Modifier) {
             }
         }
         // Calm where the words are, and down where the rows are.
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0x99000000), 0.7f to Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.42f to Color.Transparent, 1f to Color(0xE608080B))))
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xB3050810), 0.35f to Color(0x80050810), 0.72f to Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color(0xF2080C15))))
     }
 }
 
@@ -303,7 +327,18 @@ fun Modifier.glass(radius: Dp, overVideo: Boolean = false): Modifier {
             end = Offset(size.width, size.height),
         )
         val line = 1.2.dp.toPx()
+        val step = 2.5.dp.toPx()
         onDrawBehind {
+            // A soft shadow made of three thin layers: it lifts the pane without blurring anything.
+            for (layer in 3 downTo 1) {
+                val out = layer * step
+                drawRoundRect(
+                    Color(0x14000000),
+                    topLeft = Offset(-out, step - out),
+                    size = Size(size.width + out * 2, size.height + out * 2 + step),
+                    cornerRadius = CornerRadius(corner + out),
+                )
+            }
             val picture = scenery.frost.takeUnless { overVideo }
             clipPath(whole) {
                 if (picture != null) {

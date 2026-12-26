@@ -2,6 +2,7 @@ package com.koryei.antenna.ui
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,18 +37,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Text
+import coil3.compose.AsyncImage
+import com.koryei.antenna.R
 import com.koryei.antenna.data.Guide
 import com.koryei.antenna.portal.Channel
 import com.koryei.antenna.portal.Kind
@@ -59,7 +66,7 @@ import kotlinx.coroutines.delay
 private const val ALL = "*"
 private const val MY_LIST = "saved"
 private val ROW = 42.dp
-private val NAMES = 176.dp
+private val NAMES = 208.dp
 
 private fun nowSeconds() = System.currentTimeMillis() / 1000
 
@@ -112,18 +119,15 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
 
     val scenery = LocalScenery.current
     // The channel's colour only: a logo here would sit across the grid.
-    LaunchedEffect(channel?.id) { if (channel != null) scenery.art = Art(channel.name, isLogo = true) }
+    LaunchedEffect(channel?.id) { if (channel != null) scenery.art = Art(channel.name, channel.logo, isLogo = true, shown = false) }
 
     Column(Modifier.fillMaxSize()) {
-        Box {
-            ProgrammeHeader(channel, channel?.let { listings[it.id] }.orEmpty(), at)
-            // What the buttons do, apart from what is on.
-            MetaLine(listOf("OK  Watch", "≡  My List", "◀◀ ▶▶  Page"), Modifier.align(Alignment.TopEnd).padding(end = SideMargin, top = 7.dp))
-        }
+        ProgrammeHeader(channel, channel?.let { listings[it.id] }.orEmpty(), at)
         GlideGroup {
         LazyRow(
-            contentPadding = PaddingValues(horizontal = SideMargin, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // The first filter's word lines up with the text above, not its pill.
+            contentPadding = PaddingValues(start = SideMargin - 17.dp, end = SideMargin, top = 2.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             val filters = buildList {
                 add(ALL to "All")
@@ -171,8 +175,8 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                 val y by animateDpAsState(24.dp + ROW * (index - first), motion, label = "y")
                 val w by animateDpAsState(timeline * ((chosenSlot.stop - chosenSlot.start).toFloat() / Guide.SPAN), motion, label = "width")
                 Box(
-                    Modifier.offset(x, y).size(w, ROW).padding(1.dp)
-                        .background(if (focused) Color.White else Translucent, RoundedCornerShape(10.dp)),
+                    Modifier.offset(x, y).size(w, ROW).padding(1.5.dp)
+                        .background(if (focused) Color.White else Translucent, RoundedCornerShape(9.dp)),
                 )
             }
 
@@ -230,10 +234,23 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                     }
                     .focusable(),
             ) {
-                Row(Modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(day(from), Modifier.width(NAMES), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    repeat((Guide.SPAN / 1800).toInt()) {
-                        Text(clockTime(from + it * 1800), Modifier.width(timeline / 6), color = Muted, fontSize = 12.sp)
+                Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.CenterStart) {
+                    Row {
+                        Text(day(from), Modifier.width(NAMES), color = Muted, style = SmallType, fontWeight = FontWeight.SemiBold)
+                        repeat((Guide.SPAN / 1800).toInt()) {
+                            // Hidden where the present time is written over it.
+                            val near = kotlin.math.abs(now - (from + it * 1800)) < 720
+                            Text(if (near) "" else clockTime(from + it * 1800), Modifier.width(timeline / 6), color = Muted, style = SmallType)
+                        }
+                    }
+                    if (now < from + Guide.SPAN) {
+                        val x = timeline * ((now - from).toFloat() / Guide.SPAN)
+                        Text(
+                            clockTime(now),
+                            Modifier.offset(x = NAMES + (x - 21.dp).coerceAtLeast(0.dp)).width(42.dp)
+                                .background(Accent, RoundedCornerShape(6.dp)).padding(vertical = 1.dp),
+                            color = Color(0xFF241600), style = SmallType, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                        )
                     }
                 }
                 visible.forEach { row ->
@@ -258,27 +275,28 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                                         .offset(x = timeline * ((slot.start - from).toFloat() / Guide.SPAN))
                                         .width(width)
                                         .fillMaxHeight()
-                                        .padding(1.dp)
+                                        .padding(1.5.dp)
                                         .background(
                                             when {
                                                 chosen -> Color.Transparent
                                                 slot.programme != null && now >= slot.start && now < slot.stop -> PanelFocused
                                                 else -> Panel
                                             },
-                                            RoundedCornerShape(10.dp),
+                                            RoundedCornerShape(9.dp),
                                         ),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     if (width > 36.dp) {
                                         Text(
                                             slot.programme?.title ?: "No information",
-                                            Modifier.padding(horizontal = 8.dp),
+                                            Modifier.padding(horizontal = 10.dp),
                                             color = when {
                                                 chosen && focused -> Color.Black
                                                 slot.programme == null -> Muted
                                                 else -> Color.White
                                             },
-                                            fontSize = 12.sp,
+                                            style = SmallType,
+                                            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -295,40 +313,46 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
 
 @Composable
 private fun ChannelName(channel: Channel, chosen: Boolean, saved: Boolean) {
-    Row(Modifier.width(NAMES).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${channel.number}", Modifier.width(36.dp), color = Muted, fontSize = 12.sp, maxLines = 1)
+    Row(Modifier.width(NAMES).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${channel.number}", Modifier.width(32.dp), color = Muted, style = SmallType, maxLines = 1)
+        if (channel.logo.isNotEmpty()) {
+            AsyncImage(channel.logo, null, Modifier.size(52.dp, 30.dp), contentScale = ContentScale.Fit)
+        } else {
+            Spacer(Modifier.width(52.dp))
+        }
         Text(
             channel.name,
-            Modifier.weight(1f, fill = false),
+            Modifier.padding(start = 12.dp).weight(1f, fill = false),
             color = if (chosen) Color.White else Muted,
-            fontSize = 13.sp,
-            fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+            style = SmallType,
+            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (saved) Text("★", Modifier.padding(start = 6.dp), color = Muted, fontSize = 11.sp)
+        if (saved) {
+            Image(
+                painterResource(R.drawable.ic_star), "In My List", Modifier.padding(start = 5.dp).size(11.dp),
+                colorFilter = ColorFilter.tint(Muted),
+            )
+        }
     }
 }
 
-/** What the cursor is on. */
+/** What the cursor is on, and what the buttons do with it. */
 @Composable
 private fun ProgrammeHeader(channel: Channel?, listing: List<Programme>, at: Long) {
-    Column(Modifier.padding(horizontal = SideMargin).fillMaxWidth().height(80.dp)) {
-        if (channel == null) return@Column
+    Row(Modifier.padding(horizontal = SideMargin).fillMaxWidth().height(84.dp)) {
+        if (channel == null) return@Row
         val programme = Guide.on(listing, at)
-        Text(
-            programme?.title ?: channel.name,
-            fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        MetaLine(
-            listOf(
-                programme?.let { "${day(it.start)}  ${clockTime(it.start)}–${clockTime(it.stop)}" }.orEmpty(),
-                channel.name,
-            ),
-        )
-        Text(
-            programme?.description.orEmpty(),
-            Modifier.padding(top = 4.dp).width(600.dp), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        )
+        Column(Modifier.weight(1f).padding(end = 32.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(programme?.title ?: channel.name, style = TitleType, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MetaLine(listOf(channel.name, programme?.let { "${day(it.start)}, ${clockTime(it.start)}–${clockTime(it.stop)}" }.orEmpty()))
+            Text(programme?.description.orEmpty(), style = BodyType, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            KeyHint("Watch", key = "OK")
+            KeyHint("My List", icon = R.drawable.ic_menu)
+            KeyHint("Page", icon = R.drawable.ic_forward)
+        }
     }
 }

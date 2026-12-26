@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +53,7 @@ fun AntennaRoot(viewModel: AppViewModel) {
                     viewModel::retry, viewModel::zap, viewModel.stream::cycleCaptions,
                     last?.name, viewModel::lastChannel,
                     viewModel.stream::cycleAudio, viewModel::playNext, viewModel::viewerPresent,
+                    viewModel.series.collectAsStateWithLifecycle().value, viewModel::openEpisodes, viewModel::switchEpisode,
                 )
             } else {
                 SceneryLayer(scenery, Modifier.fillMaxSize())

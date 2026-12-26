@@ -20,6 +20,13 @@ player panel and dialogs float over it as glass. Nothing is blurred while it is 
 of artwork is painted once into two small pictures, which keeps it cheap on a stick. Over live video
 the glass is a tint only, because blurring video would slow playback.
 
+Most portals send only an upright poster or a channel logo, so there is rarely a wide picture to show.
+A poster fills the right of the screen and melts into its own colours; a channel is lit in the main
+colour of its logo.
+
+The typeface is Archivo, by the Archivo Project Authors, under the SIL Open Font License
+(`licenses/Archivo-OFL.txt`).
+
 ## Remote
 
 | Where | Key | Action |
@@ -29,6 +36,7 @@ the glass is a tint only, because blurring video would slow playback.
 | Live player | Left | back to the last channel watched for 5 seconds or more |
 | Any player | Menu (≡) | captions: off, each language, off (remembered) |
 | Any player | hold Menu (≡) | next audio language (remembered) |
+| Episode | Up / Down | open the episode list and move through it; OK plays, Back closes |
 | Next episode countdown | OK / Back | play it now / stop |
 | Movie or episode | Left / Right, OK | seek 10 seconds, pause |
 | Anywhere | Back | previous screen, focus where you left it |

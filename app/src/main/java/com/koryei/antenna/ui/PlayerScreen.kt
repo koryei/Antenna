@@ -1,11 +1,15 @@
 package com.koryei.antenna.ui
 
 import android.view.LayoutInflater
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,22 +23,29 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -54,8 +65,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Text
 import com.koryei.antenna.R
+import com.koryei.antenna.data.Episodes
 import com.koryei.antenna.player.PlayerStatus
 import com.koryei.antenna.portal.Category
+import com.koryei.antenna.portal.Channel
+import com.koryei.antenna.portal.Episode
+import com.koryei.antenna.portal.Kind
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 private const val SEEK_MS = 10_000L
@@ -85,9 +101,19 @@ fun PlayerScreen(
     onAudio: () -> Unit,
     onPlayNext: () -> Unit,
     onViewerPresent: () -> Unit,
+    series: SeriesState = SeriesState(),
+    onOpenEpisodes: () -> Unit = {},
+    onEpisode: (Episode) -> Unit = {},
+    /** For looking at the list by itself. */
+    episodesOpen: Boolean = false,
 ) {
     val playing = state.playing ?: return
     val live = playing as? Playable.Live
+    val show = (playing as? Playable.Video)?.takeIf { it.title.kind == Kind.SERIES }
+    var choosing by remember { mutableStateOf(episodesOpen) }
+    val episodes = series.episodes.orEmpty().takeIf { show != null && series.seriesId == show.title.id }.orEmpty()
+    val current = episodes.indexOfFirst { show != null && Episodes.matches(it, show.episodeId, show.series) }
+    var chosen by remember(episodes) { mutableIntStateOf(current.coerceAtLeast(0)) }
     val focus = remember { FocusRequester() }
     var touches by remember { mutableIntStateOf(0) }
     var showInfo by remember { mutableStateOf(true) }
@@ -107,11 +133,16 @@ fun PlayerScreen(
     val asking = upNext != null && upNext.seconds == null
 
     LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(show?.key, upNext != null) { if (upNext != null) choosing = false }
+    BackHandler(enabled = choosing) {
+        choosing = false
+        touches++
+    }
     // A pause belongs to the episode that ended, not to the one after it.
     LaunchedEffect(upNext != null) { if (upNext != null) paused = false }
-    LaunchedEffect(playing, status, touches, paused) {
+    LaunchedEffect(playing, status, touches, paused, choosing) {
         showInfo = true
-        if (status == PlayerStatus.Playing && !paused) {
+        if (status == PlayerStatus.Playing && !paused && !choosing) {
             delay(5_000)
             showInfo = false
         }
@@ -201,6 +232,27 @@ fun PlayerScreen(
                         if (event.type == KeyEventType.KeyUp) changeAudio()
                         true
                     }
+                    // Up or Down brings the episodes in, and then moves through them.
+                    show != null && upNext == null && !failed && zap != 0 -> {
+                        if (down && !choosing) {
+                            choosing = true
+                            onOpenEpisodes()
+                        } else if (down && episodes.isNotEmpty()) {
+                            chosen = (chosen - zap).coerceIn(0, episodes.lastIndex)
+                        }
+                        true
+                    }
+                    choosing && select -> {
+                        if (event.type == KeyEventType.KeyUp) {
+                            choosing = false
+                            if (chosen != current) episodes.getOrNull(chosen)?.let { paused = false; onEpisode(it) }
+                        }
+                        true
+                    }
+                    choosing && step != 0L -> {
+                        if (down) choosing = false
+                        true
+                    }
                     select -> {
                         if (event.type == KeyEventType.KeyUp) {
                             if (upNext != null) {
@@ -274,76 +326,183 @@ fun PlayerScreen(
                     .padding(top = 27.dp)
                     .glass(50.dp, overVideo = true)
                     .padding(horizontal = 22.dp, vertical = 10.dp),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                style = HeadingType,
             )
         }
 
-        val lastHint = lastChannelName?.let { "     ◀  $it" }.orEmpty()
-        val captionHint = (if (state.captions.available) "     ≡  ${state.captions.label}" else "") +
-            (if (state.audio.available) "     Hold ≡  ${state.audio.label}" else "")
-
         if (upNext != null) {
-            Card {
-                Text(if (asking) "Still watching?" else "Next episode in ${upNext.seconds}", color = Muted, fontSize = TitleText)
-                Text(upNext.name, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 10.dp))
-                Text(if (asking) "Press OK to play it, or Back to stop" else "OK to play now, Back to stop", color = Muted)
+            // Low and to the side, so the last of the picture stays in view.
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(end = SideMargin, bottom = 36.dp).width(330.dp)
+                    .glass(26.dp, overVideo = true).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(if (asking) "Still watching?" else "Next episode", color = Muted)
+                Text(upNext.name, style = TitleType, fontSize = 23.sp, lineHeight = 28.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(
+                        Modifier.background(Color.White, RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Image(painterResource(R.drawable.ic_play), null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(Color.Black))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (asking) "Keep watching" else "Plays in ${upNext.seconds}",
+                            color = Color.Black, style = BodyType.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    KeyHint("Stop", key = "Back")
+                }
             }
         }
         if (status is PlayerStatus.Reconnecting) {
-            Card { Text(status.message, fontSize = 22.sp, textAlign = TextAlign.Center) }
+            Card { Text(status.message, style = HeadingType, textAlign = TextAlign.Center) }
         }
         if (status is PlayerStatus.Failed) {
             Card {
-                Text(status.message, fontSize = 22.sp, textAlign = TextAlign.Center)
-                Text("Press OK to try again, or Back to leave", color = Muted, modifier = Modifier.padding(top = 12.dp))
+                Text(status.message, style = HeadingType, textAlign = TextAlign.Center)
+                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    KeyHint("Try again", key = "OK")
+                    KeyHint("Leave", key = "Back")
+                }
             }
         }
 
         AnimatedVisibility(
             visible = (showInfo || state.audioWarning != null) && upNext == null,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn() + slideInVertically(spring(dampingRatio = 0.8f, stiffness = 500f)) { it / 2 },
-            exit = fadeOut() + slideOutVertically { it / 3 },
+            enter = fadeIn() + slideInVertically(spring(dampingRatio = 0.9f, stiffness = 500f)) { it / 6 },
+            exit = fadeOut() + slideOutVertically { it / 8 },
         ) {
+            // The picture darkens towards its foot instead of being covered by a box.
             Column(
                 Modifier
-                    .padding(start = 32.dp, end = 32.dp, bottom = PANEL_LIFT)
                     .fillMaxWidth()
-                    .onSizeChanged { panelHeight = it.height }
-                    .glass(24.dp, overVideo = true)
-                    .padding(horizontal = 26.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .background(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color(0x99050810), 1f to Color(0xF0050810)))
+                    .padding(start = SideMargin, end = SideMargin, top = 96.dp, bottom = PANEL_LIFT + 8.dp)
+                    .onSizeChanged { panelHeight = it.height },
             ) {
                 if (live != null) {
-                    val channel = live.channel
-                    val category = categories.firstOrNull { it.id == channel.genreId }?.title.orEmpty()
-                    val (now, next) = state.nowNext
-                    MetaLine(listOf("${channel.number}", category, "LIVE"))
-                    Text(channel.name, fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (now != null) {
-                        Text("${clockTime(now.start)}–${clockTime(now.stop)}  ${now.title}", fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        ProgressLine(now.fraction(), Modifier.width(420.dp).padding(vertical = 2.dp))
-                    }
-                    if (next != null) Text("Next  ${clockTime(next.start)}  ${next.title}", color = Muted, fontSize = 13.sp, maxLines = 1)
-                    Text(if (busy) "Loading…" else "▲ ▼  Change channel$lastHint$captionHint", color = Muted, fontSize = 12.sp)
+                    LivePanel(live.channel, categories, state, busy)
                 } else if (playing is Playable.Video) {
-                    Text(playing.title.name, fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (playing.episodeName.isNotEmpty()) Text(playing.episodeName, color = Muted, fontSize = 14.sp)
-                    ProgressLine(if (length > 0) position.toFloat() / length else 0f, Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(if (paused) R.drawable.ic_play else R.drawable.ic_pause), null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            if (busy) "Loading…" else "${timestamp(position)} / ${timestamp(length)}",
-                            fontSize = 14.sp,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text("◀ ▶  10 seconds     OK  ${if (paused) "Play" else "Pause"}$captionHint", color = Muted, fontSize = 12.sp)
+                    Text(playing.title.name, style = HeroType, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (playing.episodeName.isNotEmpty()) {
+                        Text(playing.episodeName, Modifier.padding(top = 2.dp), color = Muted, style = HeadingType, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    TimedProgress(
+                        if (busy) "Loading…" else timestamp(position),
+                        if (length > 0) "−" + timestamp(length - position) else "",
+                        if (length > 0) position.toFloat() / length else 0f,
+                        Modifier.fillMaxWidth().padding(top = 14.dp),
+                    )
                 }
-                state.audioWarning?.let { Text(it, color = Accent) }
+                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    if (live != null) {
+                        KeyHint("Change channel", icon = R.drawable.ic_updown)
+                        if (lastChannelName != null) KeyHint(lastChannelName, icon = R.drawable.ic_left)
+                    } else if (choosing) {
+                        KeyHint("Play this one", key = "OK")
+                        KeyHint("Close", key = "Back")
+                    } else {
+                        KeyHint(if (paused) "Play" else "Pause", key = "OK")
+                        KeyHint("10 seconds", icon = R.drawable.ic_leftright)
+                        if (show != null) KeyHint("Episodes", icon = R.drawable.ic_updown)
+                    }
+                    if (state.captions.available) KeyHint(state.captions.label, icon = R.drawable.ic_menu)
+                    if (state.audio.available) KeyHint(state.audio.label, icon = R.drawable.ic_menu, held = true)
+                }
+                state.audioWarning?.let { Text(it, Modifier.padding(top = 10.dp), color = Trouble) }
             }
+        }
+
+        val controls = live == null && showInfo && !busy && !failed && !choosing && upNext == null
+        AnimatedVisibility(controls, Modifier.align(Alignment.Center), enter = fadeIn(), exit = fadeOut()) { Transport(paused) }
+
+        AnimatedVisibility(
+            choosing && upNext == null,
+            Modifier.align(Alignment.CenterEnd).padding(end = SideMargin),
+            enter = fadeIn() + slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 420f)) { it / 3 },
+            exit = fadeOut() + slideOutHorizontally { it / 4 },
+        ) { EpisodeStack(episodes, chosen, current, failed = series.error != null) }
+    }
+}
+
+/** What OK, Left and Right do, where the eye already is. A picture of the buttons, not buttons to move between. */
+@Composable
+private fun Transport(paused: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(38.dp)) {
+        Skip(back = true)
+        Box(Modifier.size(84.dp).glass(50.dp, overVideo = true), contentAlignment = Alignment.Center) {
+            Image(painterResource(if (paused) R.drawable.ic_play else R.drawable.ic_pause), if (paused) "Paused" else "Playing", Modifier.size(38.dp))
+        }
+        Skip(back = false)
+    }
+}
+
+@Composable
+private fun Skip(back: Boolean) {
+    Box(Modifier.size(54.dp).glass(50.dp, overVideo = true), contentAlignment = Alignment.Center) {
+        Image(painterResource(R.drawable.ic_replay), null, Modifier.size(34.dp).graphicsLayer { scaleX = if (back) 1f else -1f })
+        Text("10", style = SmallType, fontSize = 10.sp, lineHeight = 10.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The episodes as a stack of cards: the chosen one forward, its neighbours behind it. */
+@Composable
+private fun EpisodeStack(episodes: List<Episode>, chosen: Int, current: Int, failed: Boolean) {
+    if (episodes.isEmpty()) {
+        Text(
+            if (failed) "Couldn't load the episodes" else "Loading episodes…",
+            Modifier.glass(20.dp, overVideo = true).padding(horizontal = 22.dp, vertical = 16.dp),
+        )
+        return
+    }
+    val at by animateFloatAsState(chosen.toFloat(), spring(dampingRatio = 0.85f, stiffness = 420f), label = "stack")
+    Box(Modifier.width(286.dp).height(330.dp), contentAlignment = Alignment.Center) {
+        // Furthest first, so the chosen card is painted last and lies on top.
+        (chosen - 3..chosen + 3).filter { it in episodes.indices }.sortedByDescending { abs(it - chosen) }.forEach { index ->
+            key(index) {
+                val front = index == chosen
+                Column(
+                    Modifier
+                        .graphicsLayer {
+                            val away = index - at
+                            val depth = abs(away)
+                            translationY = (away * 74 - away * depth * 7).dp.toPx()
+                            scaleX = 1f - depth * 0.09f
+                            scaleY = scaleX
+                            alpha = (1.25f - depth * 0.38f).coerceIn(0f, 1f)
+                        }
+                        .fillMaxWidth().height(86.dp)
+                        .background(if (front) Color.White else Color(0xF018223A), RoundedCornerShape(18.dp))
+                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    val ink = if (front) Color.Black else Color.White
+                    Text(episodes[index].name, color = ink, style = HeadingType, fontSize = 16.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (index == current) Text("Playing now", Modifier.padding(top = 3.dp), color = ink.copy(alpha = 0.7f), style = SmallType)
+                }
+            }
+        }
+    }
+}
+
+/** The channel, what is on it and what follows. */
+@Composable
+private fun LivePanel(channel: Channel, categories: List<Category>, state: AppState, busy: Boolean) {
+    val category = categories.firstOrNull { it.id == channel.genreId }?.title.orEmpty()
+    val (now, next) = state.nowNext
+    Row(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+        LogoArt(channel.name, channel.logo, Modifier.size(148.dp, 84.dp).clip(RoundedCornerShape(14.dp)))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                LiveBadge()
+                MetaLine(listOf("${channel.number}  ${channel.name}", category))
+            }
+            // With no guide, the channel's own name is the best thing to say.
+            Text(if (busy) "Loading…" else now?.title ?: channel.name, style = TitleType, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (now != null) TimedProgress(clockTime(now.start), clockTime(now.stop), now.fraction(), Modifier.width(440.dp))
+            if (next != null) MetaLine(listOf("Next at ${clockTime(next.start)}", next.title))
         }
     }
 }

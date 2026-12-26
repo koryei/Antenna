@@ -1,11 +1,7 @@
 package com.koryei.antenna.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -17,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Text
@@ -38,12 +33,12 @@ fun ShelvesScreen(viewModel: AppViewModel, state: AppState, kind: Kind) {
     if (categories.isEmpty()) {
         Text(
             if (state.connection is Connection.Connecting) "Loading $noun…" else "Your portal lists no $noun.",
-            Modifier.padding(horizontal = SideMargin, vertical = 40.dp), color = Muted, fontSize = 18.sp,
+            Modifier.padding(horizontal = SideMargin, vertical = 40.dp), color = Muted, style = HeadingType,
         )
         return
     }
     val rows = remember(categories) {
-        listOf(Category("*", "Recently Added")) + categories.filter { it.id != "*" }
+        listOf(Category("*", "Recently added")) + categories.filter { it.id != "*" }
     }
     val spotlight = rememberSpotlight()
     val shelves by viewModel.shelves.collectAsStateWithLifecycle()
@@ -58,14 +53,11 @@ fun ShelvesScreen(viewModel: AppViewModel, state: AppState, kind: Kind) {
     LaunchedEffect(kind, bare) { if (bare) scenery.art = Art(noun) }
 
     CompositionLocalProvider(LocalSpotlight provides spotlight) {
-        Column(Modifier.fillMaxSize()) {
-            Spotlight(spotlight.spot ?: first?.let { Spot.Video(it) }, state, catalogue.liveCategories)
+        BrowsePage(spotlight.spot ?: first?.let { Spot.Video(it) }, state, catalogue.liveCategories) {
             if (empty) {
-                Text("Your portal has no $noun yet.", Modifier.padding(horizontal = SideMargin), color = Muted, fontSize = TitleText)
-            } else RowScrolling {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 2.dp, bottom = 320.dp)) {
-                    items(rows, key = { it.id }) { category -> CategoryShelf(viewModel, state, kind, category) }
-                }
+                item { Text("Your portal has no $noun yet.", Modifier.padding(horizontal = SideMargin), color = Muted, style = HeadingType) }
+            } else {
+                items(rows, key = { it.id }) { category -> CategoryShelf(viewModel, state, kind, category) }
             }
         }
     }

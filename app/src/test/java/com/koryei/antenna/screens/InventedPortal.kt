@@ -61,6 +61,7 @@ class InventedPortal : AutoCloseable {
     @Volatile var lastAsked = 0L
         private set
 
+    val root: String get() = server.url("/").toString()
     val url: String get() = server.url("/c/").toString()
 
     init {

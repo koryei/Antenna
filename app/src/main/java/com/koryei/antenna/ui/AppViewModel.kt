@@ -478,17 +478,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun loadSeries(title: Title) {
+    private fun loadSeries(title: Title, seasonId: String? = null) {
         seriesJob?.cancel()
         _series.value = SeriesState(seriesId = title.id)
         val portal = client ?: return
         seriesJob = viewModelScope.launch {
             attempt("seasons") { seasonsOf(portal, title) }.onSuccess { seasons ->
                 _series.update { it.copy(seasons = seasons) }
-                val lastSeason = progress.value.firstOrNull { it.titleId == title.id }?.seasonId
+                val lastSeason = seasonId ?: progress.value.firstOrNull { it.titleId == title.id }?.seasonId
                 selectSeason(seasons.indexOfFirst { it.id == lastSeason }.coerceAtLeast(0))
             }.onFailure { error -> _series.update { it.copy(error = error.message) } }
         }
+    }
+
+    /** The episode list for whatever is playing, fetched only when the viewer opens it. No link is asked for. */
+    fun openEpisodes() {
+        val video = state.value.playing as? Playable.Video ?: return
+        if (video.title.kind != Kind.SERIES) return
+        val seasons = _series.value.takeIf { it.seriesId == video.title.id }?.seasons
+        when {
+            seasons == null -> loadSeries(video.title, video.seasonId)
+            seasons.getOrNull(_series.value.selected)?.id != video.seasonId ->
+                selectSeason(seasons.indexOfFirst { it.id == video.seasonId }.coerceAtLeast(0))
+        }
+    }
+
+    fun switchEpisode(episode: Episode) {
+        val video = state.value.playing as? Playable.Video ?: return
+        val season = _series.value.seasons?.getOrNull(_series.value.selected) ?: return
+        playEpisode(video.title, season, episode)
     }
 
     /** Some portals list a show under movies with its episode numbers on the item. */

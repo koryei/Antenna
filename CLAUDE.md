@@ -18,7 +18,10 @@ computer: they say nothing about speed, video or a real television.
 ## Status
 
 - Work on the brand and design is on `feat/brand-and-design`.
-- Done: the screenshot tests, and design fixes that do not depend on the brand.
-- Waiting: the choice between three brand directions (Rooftop, Loop, Ears).
-- Next, once chosen: apply it everywhere, write `DESIGN.md`, then a short opening animation with sound
-  built from the mark. It must be skippable, never delay loading, and not replay when the app is resumed.
+- Decided: the night-blue and warm-light colours, and Archivo.
+- The first redesign of every screen is in, with an episode list inside the player.
+- Paused: the interface is now being designed on Doop with live feedback. Make no more visual changes
+  here until the approved design arrives, then implement that.
+- Waiting: the new mark (rabbit ears). No mark goes into the app until it is approved.
+- Then: `DESIGN.md`, and a short opening animation with sound built from the mark. It must be skippable,
+  never delay loading, and not replay when the app is resumed.

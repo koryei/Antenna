@@ -1,48 +1,34 @@
 package com.koryei.antenna.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Text
@@ -91,15 +77,14 @@ fun HomeScreen(viewModel: AppViewModel, state: AppState) {
     val firstChannel = recentChannels.firstOrNull() ?: savedChannels.firstOrNull() ?: catalogue.channels.first()
     val spot = spotlight.spot
         ?: if (resume != null && resumeTitle != null) {
-            Spot.Video(resumeTitle, resume.episode, resume.positionMs.toFloat() / resume.durationMs)
+            Spot.Video(resumeTitle, resume.episode)
         } else {
             Spot.Live(firstChannel)
         }
     LaunchedEffect(firstChannel.id) { if (spotlight.spot == null) viewModel.showGuide(firstChannel.id, 0) }
 
     CompositionLocalProvider(LocalSpotlight provides spotlight) {
-    Column(Modifier.fillMaxSize()) {
-    Spotlight(spot, state, catalogue.liveCategories, height = 206.dp, actions = {
+    BrowsePage(spot, state, catalogue.liveCategories, list, actions = {
         // Coming from above or below lands on the main action.
         GlideGroup {
             Row(Modifier.focusRestorer(heroFocus).focusGroup(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -128,20 +113,15 @@ fun HomeScreen(viewModel: AppViewModel, state: AppState) {
                 }
             }
         }
-    })
-
-    RowScrolling {
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 2.dp, bottom = 300.dp)) {
+    }) {
         if (progress.isNotEmpty()) item(key = "continue") {
-            Shelf("Continue Watching") { focusedAt ->
+            Shelf("Continue watching") { focusedAt ->
                 itemsIndexed(progress, key = { _, it -> it.key }) { index, row ->
                     val title = storedTitle(row.payload) ?: return@itemsIndexed
-                    TitleTile(
-                        title,
+                    ResumeTile(
+                        title, row.episode, row.positionMs, row.durationMs,
                         onClick = { viewModel.resume(row) },
                         onLongClick = { viewModel.open(Route.Details(title)) },
-                        caption = row.episode,
-                        progress = row.positionMs.toFloat() / row.durationMs,
                         onFocused = { focusedAt(index) },
                         modifier = Modifier.restorable("continue:${row.key}"),
                     )
@@ -150,11 +130,11 @@ fun HomeScreen(viewModel: AppViewModel, state: AppState) {
         }
 
         if (recentChannels.isNotEmpty()) item(key = "recent") {
-            ChannelShelf("Recently Watched", "recent", recentChannels, viewModel, state)
+            ChannelShelf("Recently watched", "recent", recentChannels, viewModel, state)
         }
 
         if (savedChannels.isNotEmpty()) item(key = "favourites") {
-            ChannelShelf("Favourite Channels", "fav", savedChannels, viewModel, state)
+            ChannelShelf("Favourite channels", "fav", savedChannels, viewModel, state)
         }
 
         if (savedTitles.isNotEmpty()) item(key = "mylist") {
@@ -180,7 +160,7 @@ fun HomeScreen(viewModel: AppViewModel, state: AppState) {
         }
 
         if (catalogue.liveCategories.isNotEmpty()) item(key = "categories") {
-            Shelf("Live TV Categories") { focusedAt ->
+            Shelf("Browse live TV") { focusedAt ->
                 itemsIndexed(catalogue.liveCategories, key = { _, it -> it.id }) { index, category ->
                     CategoryTile(
                         category.title,
@@ -193,10 +173,8 @@ fun HomeScreen(viewModel: AppViewModel, state: AppState) {
         }
 
         item(key = "all") {
-            ChannelShelf("All Channels", "all", remember(catalogue.channels) { catalogue.channels.take(40) }, viewModel, state)
+            ChannelShelf("All channels", "all", remember(catalogue.channels) { catalogue.channels.take(40) }, viewModel, state)
         }
-    }
-    }
     }
     }
 }
@@ -240,10 +218,10 @@ fun ConnectionNotice(connection: Connection, onRetry: () -> Unit, onSettings: ()
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (connection is Connection.Failed) {
-                    Text("Can't reach your portal", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    Text(connection.message, fontSize = TitleText, lineHeight = 25.sp, textAlign = TextAlign.Center)
+                    Text("Can't reach your portal", style = TitleType, textAlign = TextAlign.Center)
+                    Text(connection.message, style = HeadingType, fontWeight = FontWeight.Normal, textAlign = TextAlign.Center)
                     if (connection.detail.isNotEmpty()) {
-                        Text(connection.detail, color = Muted, fontSize = SmallText, textAlign = TextAlign.Center)
+                        Text(connection.detail, color = Muted, style = SmallType, textAlign = TextAlign.Center)
                     }
                     GlideGroup {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -252,14 +230,14 @@ fun ConnectionNotice(connection: Connection, onRetry: () -> Unit, onSettings: ()
                         }
                     }
                 } else if (connection is Connection.Connecting) {
-                    Text("Getting your channels", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    Text(connection.note, color = Muted, fontSize = BodyText, textAlign = TextAlign.Center)
+                    Text("Getting your channels", style = TitleType, textAlign = TextAlign.Center)
+                    Text(connection.note, color = Muted, style = BodyType, textAlign = TextAlign.Center)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        repeat(4) { PlaceholderTile(Modifier.width(116.dp).height(66.dp)) }
+                        repeat(4) { PlaceholderTile(Modifier.width(124.dp).height(70.dp)) }
                     }
                 } else {
-                    Text("No channels yet", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    Text("The portal returned an empty list.", color = Muted, fontSize = BodyText)
+                    Text("No channels yet", style = TitleType, textAlign = TextAlign.Center)
+                    Text("The portal returned an empty list.", color = Muted, style = BodyType)
                     PillButton("Reload", onRetry, Modifier.restorable("notice:retry", true), icon = R.drawable.ic_replay)
                 }
             }

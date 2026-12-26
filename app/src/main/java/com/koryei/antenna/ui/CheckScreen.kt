@@ -1,56 +1,58 @@
 package com.koryei.antenna.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.koryei.antenna.R
 
 @Composable
 fun CheckScreen(state: CheckState, onRun: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 27.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text("Connection check", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Safe to share: the portal address, MAC, tokens and IDs are hidden. " +
-                "A photo of this screen is enough; it is also in adb logcat -s Antenna.",
-            color = Muted,
-            fontSize = 13.sp,
-        )
-        // Above the results, so it stays on screen however long they grow.
-        PillButton(
-            if (state.running) "Checking…" else "Run again",
-            onRun,
-            Modifier.padding(vertical = 4.dp).restorable("check:run", true),
-            icon = R.drawable.ic_replay,
-        )
-        for (line in state.lines) {
-            Row {
-                Text(
-                    when (line.ok) {
-                        true -> "✓"
-                        false -> "✕"
-                        null -> "·"
-                    },
-                    color = if (line.ok == false) Accent else Muted,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(22.dp),
-                )
-                Text(line.label, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(170.dp))
-                Text(line.detail, fontSize = 13.sp)
+    Row(Modifier.fillMaxSize().padding(horizontal = SideMargin), horizontalArrangement = Arrangement.spacedBy(44.dp)) {
+        Column(Modifier.width(268.dp).padding(top = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Connection check", style = HeroType)
+            Text("Safe to share: the portal address, MAC, tokens and IDs are hidden. A photo of this screen is enough.", style = BodyType)
+            PillButton(
+                if (state.running) "Checking…" else "Run again",
+                onRun,
+                Modifier.padding(top = 6.dp).restorable("check:run", true),
+                icon = R.drawable.ic_replay,
+            )
+            Text("Also in adb logcat -s Antenna", color = Muted, style = SmallType)
+        }
+        Column(
+            Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            for (line in state.lines) {
+                Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 11.dp)) {
+                    val (icon, colour) = when (line.ok) {
+                        true -> R.drawable.ic_check to Color.White
+                        false -> R.drawable.ic_close to Trouble
+                        null -> R.drawable.ic_info to Muted
+                    }
+                    Image(painterResource(icon), if (line.ok == false) "Failed" else null, Modifier.padding(top = 2.dp).size(17.dp), colorFilter = ColorFilter.tint(colour))
+                    Text(line.label, Modifier.padding(start = 12.dp).width(112.dp), color = if (line.ok == false) Trouble else Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(line.detail, Modifier.weight(1f))
+                }
             }
         }
     }

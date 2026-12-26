@@ -10,27 +10,35 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.foundation.focusGroup
-import androidx.compose.runtime.remember
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Text
 import com.koryei.antenna.portal.PortalUrl
 import com.koryei.antenna.settings.PortalSettings
@@ -42,6 +50,8 @@ private class Field(
     /** Returns the updated settings, or null if the text is not acceptable. */
     val set: (PortalSettings, String) -> PortalSettings?,
     val empty: String = "Not set",
+    /** What it is for, shown beside the list while it has focus. */
+    val about: String,
     val help: (PortalSettings) -> String? = { null },
 )
 
@@ -49,34 +59,31 @@ private val portalFields = listOf(
     Field(
         "Portal URL", { it.portalUrl },
         { s, v -> if (v.isEmpty() || PortalUrl.normalize(v) != null) s.copy(portalUrl = v) else null },
-        help = { s -> PortalUrl.normalize(s.portalUrl)?.let { "Will call ${it.load}" } },
-    ),
+        help = { s -> PortalUrl.normalize(s.portalUrl)?.let { "Will call ${it.load}" } }, about = "The address your provider gave you. It often ends in /c/."),
     Field(
         "MAC address", { it.mac },
-        { s, v -> if (v.isEmpty()) s.copy(mac = "") else normalizeMac(v)?.let { s.copy(mac = it) } },
-        help = { "12 characters; the colons are optional" },
-    ),
-    Field("Timezone", { it.timezone }, { s, v -> s.copy(timezone = v) }),
-    Field("Language", { it.language }, { s, v -> s.copy(language = v) }),
+        { s, v -> if (v.isEmpty()) s.copy(mac = "") else normalizeMac(v)?.let { s.copy(mac = it) } }, about = "How your provider recognises this TV. Twelve characters; the colons are optional."),
+    Field("Timezone", { it.timezone }, { s, v -> s.copy(timezone = v) }, about = "Used to read the times in the TV guide."),
+    Field("Language", { it.language }, { s, v -> s.copy(language = v) }, about = "The language asked of the portal, and the soundtrack chosen first."),
 )
 
 /** Only some providers ask for these. */
 private val deviceFields = listOf(
-    Field("STB model", { it.model }, { s, v -> s.copy(model = v) }),
-    Field("Serial number", { it.serialNumber }, { s, v -> s.copy(serialNumber = v) }),
-    Field("Device ID", { it.deviceId }, { s, v -> s.copy(deviceId = v) }),
-    Field("Device ID 2", { it.deviceId2 }, { s, v -> s.copy(deviceId2 = v) }),
-    Field("Signature", { it.signature }, { s, v -> s.copy(signature = v) }),
+    Field("STB model", { it.model }, { s, v -> s.copy(model = v) }, about = "The set-top box Antenna presents itself as."),
+    Field("Serial number", { it.serialNumber }, { s, v -> s.copy(serialNumber = v) }, about = "Leave this alone unless your provider asks for it."),
+    Field("Device ID", { it.deviceId }, { s, v -> s.copy(deviceId = v) }, about = "Leave this alone unless your provider asks for it."),
+    Field("Device ID 2", { it.deviceId2 }, { s, v -> s.copy(deviceId2 = v) }, about = "Leave this alone unless your provider asks for it."),
+    Field("Signature", { it.signature }, { s, v -> s.copy(signature = v) }, about = "Leave this alone unless your provider asks for it."),
 )
 
 private val identityFields = listOf(
-    Field("User-Agent", { it.userAgent }, { s, v -> s.copy(userAgent = v) }, "Empty"),
-    Field("X-User-Agent", { it.xUserAgent }, { s, v -> s.copy(xUserAgent = v) }, "Empty"),
-    Field("Cookie", { it.cookie }, { s, v -> s.copy(cookie = v) }, "Empty"),
-    Field("Parameters on every request", { it.commonParams }, { s, v -> s.copy(commonParams = v) }, "Empty"),
-    Field("handshake parameters", { it.handshakeParams }, { s, v -> s.copy(handshakeParams = v) }, "Empty"),
-    Field("get_profile parameters", { it.profileParams }, { s, v -> s.copy(profileParams = v) }, "Empty"),
-    Field("create_link parameters", { it.createLinkParams }, { s, v -> s.copy(createLinkParams = v) }, "Empty"),
+    Field("User-Agent", { it.userAgent }, { s, v -> s.copy(userAgent = v) }, "Empty", about = "Sent with every request. The default is an assumption, not copied from StbEmu."),
+    Field("X-User-Agent", { it.xUserAgent }, { s, v -> s.copy(xUserAgent = v) }, "Empty", about = "Sent with every request. The default is an assumption, not copied from StbEmu."),
+    Field("Cookie", { it.cookie }, { s, v -> s.copy(cookie = v) }, "Empty", about = "Sent with every request. The default is an assumption, not copied from StbEmu."),
+    Field("Parameters on every request", { it.commonParams }, { s, v -> s.copy(commonParams = v) }, "Empty", about = "Added to every request the app makes."),
+    Field("handshake parameters", { it.handshakeParams }, { s, v -> s.copy(handshakeParams = v) }, "Empty", about = "Added when the app introduces itself to the portal."),
+    Field("get_profile parameters", { it.profileParams }, { s, v -> s.copy(profileParams = v) }, "Empty", about = "Added when the app signs in."),
+    Field("create_link parameters", { it.createLinkParams }, { s, v -> s.copy(createLinkParams = v) }, "Empty", about = "Added when you press play."),
 )
 
 @Composable
@@ -108,67 +115,94 @@ fun SettingsScreen(
         else Toast.makeText(context, "Enter the portal URL and MAC address first", Toast.LENGTH_LONG).show()
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = SideMargin, end = SideMargin, top = 27.dp, bottom = SideMargin),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        item { Text("Settings", Modifier.padding(bottom = 10.dp), fontSize = DisplayText, fontWeight = FontWeight.Bold) }
-        item {
-            // First on a new install, so the long details need not be typed with the remote.
-            PillButton("Set up with your phone", onPhone, Modifier.restorable("phone", isDefault = !settings.isComplete))
-        }
+    var about by remember { mutableStateOf("") }
+    fun Modifier.tells(text: String) = onFocusChanged { if (it.isFocused) about = text }
 
-        item { Heading("Your portal") }
-        items(portalFields.size) { index ->
-            val field = portalFields[index]
-            SettingRow(field, settings, Modifier.restorable("field:${field.label}", isDefault = index == 0 && settings.isComplete)) { edit(field) }
+    Row(Modifier.fillMaxSize().padding(horizontal = SideMargin)) {
+        // What this is, and what the row in focus is for, so the rows themselves stay short.
+        Column(Modifier.width(268.dp).fillMaxHeight().padding(top = 40.dp, bottom = 40.dp)) {
+            Text("Settings", style = HeroType)
+            Text(about, Modifier.padding(top = 14.dp), style = BodyType)
+            Spacer(Modifier.weight(1f))
+            Text("Antenna $version\nYour details are stored encrypted on this TV.", color = Muted, style = SmallType)
         }
-        item {
-            // Coming from the fields lands on Save, not on whatever sits nearest the middle.
-            val save = remember { FocusRequester() }
-            Actions(save) {
-                PillButton("Save and connect", connect, Modifier.focusRequester(save).restorable("done"))
-                if (settings.isComplete) {
-                    PillButton("Reload channels", onReload, Modifier.restorable("reload"))
-                    PillButton("Connection check", onCheck, Modifier.restorable("check"))
+        Spacer(Modifier.width(44.dp))
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            contentPadding = PaddingValues(top = 40.dp, bottom = 80.dp, start = 8.dp, end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            item {
+                // First on a new install, so the long details need not be typed with the remote.
+                SettingRow(
+                    "Set up with your phone", "",
+                    Modifier.restorable("phone", isDefault = !settings.isComplete)
+                        .tells("Scan a code and type the details on your phone instead of with the remote."),
+                    onPhone,
+                )
+            }
+
+            item { Heading("Your portal") }
+            items(portalFields.size) { index ->
+                val field = portalFields[index]
+                val text = listOfNotNull(field.about, field.help(settings)).joinToString("\n\n")
+                SettingRow(
+                    field.label, field.get(settings).ifEmpty { field.empty },
+                    Modifier.restorable("field:${field.label}", isDefault = index == 0 && settings.isComplete).tells(text),
+                ) { edit(field) }
+            }
+            item {
+                // Coming from the fields lands on Save, not on whatever sits nearest the middle.
+                val save = remember { FocusRequester() }
+                Actions(save) {
+                    PillButton(
+                        "Save and connect", connect,
+                        Modifier.focusRequester(save).restorable("done").tells("Changes are kept as you make them. This signs in with them."),
+                    )
+                    if (settings.isComplete) {
+                        PillButton("Reload channels", onReload, Modifier.restorable("reload").tells("Fetches the channel list now. It is otherwise fetched once a day."))
+                        PillButton("Check", onCheck, Modifier.restorable("check").tells("Tries a few small requests and writes a report that is safe to share."))
+                    }
                 }
             }
-        }
 
-        item { Heading("This app") }
-        item {
-            ChoiceRow("Open into the last channel", if (settings.openLastChannel) "On" else "Off", Modifier.restorable("openLast")) {
-                onChange { it.copy(openLastChannel = !it.openLastChannel) }
+            item { Heading("This app") }
+            item {
+                SettingRow(
+                    "Open into the last channel", if (settings.openLastChannel) "On" else "Off",
+                    Modifier.restorable("openLast").tells("Starts playing the channel you watched last as soon as the app opens."),
+                ) { onChange { it.copy(openLastChannel = !it.openLastChannel) } }
             }
-        }
-        item {
-            ChoiceRow("Check for updates", if (updates) "Ask me first" else "Off", Modifier.restorable("updates")) { onUpdates(!updates) }
-        }
-        item {
-            val update = remember { FocusRequester() }
-            Actions(update) {
-                PillButton("Update now", onCheckUpdate, Modifier.focusRequester(update).restorable("updateNow"))
-                Text("This is version $version", color = Muted, fontSize = BodyText)
+            item {
+                SettingRow(
+                    "Check for updates", if (updates) "Ask me first" else "Off",
+                    Modifier.restorable("updates").tells("Asks about once a week. Nothing is requested until you say yes."),
+                ) { onUpdates(!updates) }
             }
-        }
+            item {
+                SettingRow("Update now", "", Modifier.restorable("updateNow").tells("Asks GitHub for the latest release."), onCheckUpdate)
+            }
 
-        item { Heading("Device details", "Leave these alone unless your provider asks for them.") }
-        items(deviceFields.size) { index ->
-            val field = deviceFields[index]
-            SettingRow(field, settings, Modifier.restorable("field:${field.label}")) { edit(field) }
-        }
+            item { Heading("Device details") }
+            items(deviceFields.size) { index ->
+                val field = deviceFields[index]
+                SettingRow(field.label, field.get(settings).ifEmpty { field.empty }, Modifier.restorable("field:${field.label}").tells(field.about)) { edit(field) }
+            }
 
-        item { Heading("Advanced request identity", "These defaults are assumptions, not copied from StbEmu.") }
-        items(identityFields.size) { index ->
-            val field = identityFields[index]
-            SettingRow(field, settings, Modifier.restorable("field:${field.label}")) { edit(field) }
-        }
-        item {
-            val save = remember { FocusRequester() }
-            Actions(save) {
-                PillButton("Save and connect", connect, Modifier.focusRequester(save).restorable("done2"))
-                PillButton("Reset advanced to defaults", { onChange { it.withDefaultIdentity() } }, Modifier.restorable("reset"))
+            item { Heading("Advanced request identity") }
+            items(identityFields.size) { index ->
+                val field = identityFields[index]
+                SettingRow(field.label, field.get(settings).ifEmpty { field.empty }, Modifier.restorable("field:${field.label}").tells(field.about)) { edit(field) }
+            }
+            item {
+                val save = remember { FocusRequester() }
+                Actions(save) {
+                    PillButton("Save and connect", connect, Modifier.focusRequester(save).restorable("done2").tells("Signs in with the details above."))
+                    PillButton(
+                        "Reset to defaults", { onChange { it.withDefaultIdentity() } },
+                        Modifier.restorable("reset").tells("Puts the advanced request identity back as it was. Your portal details stay."),
+                    )
+                }
             }
         }
     }
@@ -180,38 +214,25 @@ private fun Actions(first: FocusRequester, content: @Composable () -> Unit) = Gl
     Row(
         Modifier.padding(top = 8.dp).focusRestorer(first).focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) { content() }
 }
 
 @Composable
-private fun Heading(text: String, note: String = "") {
-    Column(Modifier.padding(top = 26.dp, bottom = 6.dp)) {
-        Text(text, fontSize = TitleText, fontWeight = FontWeight.Bold)
-        if (note.isNotEmpty()) Text(note, color = Muted, fontSize = BodyText)
-    }
-}
+private fun Heading(text: String) = Text(text, Modifier.padding(start = 18.dp, top = 24.dp, bottom = 5.dp), color = Muted, style = BodyType, fontWeight = FontWeight.SemiBold)
 
+/** A name and its value. OK edits it, or switches it where there are only two choices. */
 @Composable
-private fun SettingRow(field: Field, settings: PortalSettings, modifier: Modifier, onClick: () -> Unit) {
-    FocusSurface(onClick, modifier.fillMaxWidth(), container = Panel) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(field.label, fontSize = 14.sp, modifier = Modifier.width(230.dp))
-            Column {
-                Text(field.get(settings).ifEmpty { field.empty }, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                field.help(settings)?.let { Text(it, color = Muted, fontSize = SmallText) }
-            }
-        }
-    }
-}
-
-/** A setting that OK switches, with no dialog. */
-@Composable
-private fun ChoiceRow(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
-    FocusSurface(onClick, modifier.fillMaxWidth(), container = Panel) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 14.sp, modifier = Modifier.width(230.dp))
-            Text(value, color = Muted, fontSize = 14.sp)
+private fun SettingRow(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
+    FocusSurface(
+        onClick, modifier.fillMaxWidth(),
+        container = Panel, focusedContainer = Color.White, focusedContent = Color.Black, ring = false, scale = 1.02f,
+    ) {
+        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.padding(end = 24.dp), fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(
+                value, Modifier.weight(1f), color = LocalContentColor.current.copy(alpha = 0.72f),
+                textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

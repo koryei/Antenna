@@ -24,12 +24,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,7 +66,7 @@ fun UpdateDialog(state: UpdateState, viewModel: AppViewModel) {
                 runCatching { first.requestFocus() }
             }
             Column(
-                Modifier.width(560.dp).background(Solid.copy(alpha = 0.6f), RoundedCornerShape(28.dp)).glass(28.dp).padding(24.dp),
+                Modifier.width(560.dp).background(Solid.copy(alpha = 0.6f), RoundedCornerShape(28.dp)).glass(28.dp).padding(28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 when (state) {
@@ -113,11 +111,11 @@ fun UpdateDialog(state: UpdateState, viewModel: AppViewModel) {
 }
 
 @Composable
-private fun Title(text: String) = Text(text, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+private fun Title(text: String) = Text(text, style = TitleType, fontSize = 24.sp)
 
 @Composable
 private fun Body(text: String) =
-    Text(text, color = Muted, fontSize = 14.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+    Text(text, color = Muted, style = BodyType, maxLines = 6, overflow = TextOverflow.Ellipsis)
 
 @Composable
 private fun Buttons(content: @Composable () -> Unit) =

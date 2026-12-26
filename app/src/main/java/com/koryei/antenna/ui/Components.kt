@@ -3,8 +3,11 @@
 package com.koryei.antenna.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +37,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,12 +45,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -57,12 +65,13 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
@@ -75,9 +84,13 @@ import kotlinx.coroutines.launch
 
 /** A tint that is stable for a name, so artwork placeholders are recognisable. */
 fun tint(name: String, lightness: Float = 0.30f): Color =
-    Color.hsl((name.hashCode().absoluteValue % 360).toFloat(), 0.30f, lightness)
+    // From blue to violet: enough to tell two apart, and all of one evening.
+    Color.hsl(205f + name.hashCode().absoluteValue % 70, 0.42f, lightness)
 
-fun tintBrush(name: String) = Brush.linearGradient(listOf(tint(name, 0.22f), tint(name, 0.09f)))
+fun tintBrush(name: String) = Brush.linearGradient(listOf(tint(name, 0.26f), tint(name, 0.12f)))
+
+/** Behind every channel logo: one calm surface, light enough for a dark logo and dark enough for a white one. */
+private val LogoSurface = Brush.verticalGradient(listOf(Color(0xFF33405C), Color(0xFF1E2840)))
 
 /** The light a focused thing catches, falling from its top left. */
 private val Sheen = Brush.linearGradient(0f to Color(0x40FFFFFF), 0.45f to Color(0x0AFFFFFF), 1f to Color(0x00FFFFFF))
@@ -85,7 +98,29 @@ private val Sheen = Brush.linearGradient(0f to Color(0x40FFFFFF), 0.45f to Color
 /** The bright edge of a focused thing. */
 private val Rim = Brush.linearGradient(listOf(Color.White, Color(0xB3FFFFFF), Color.White))
 
-/** The one focus treatment: it lifts off the page, grows a little and catches the light. */
+/** A streak of light that crosses a thing once as it is picked up. */
+@Composable
+private fun Modifier.glint(): Modifier {
+    val travel = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { travel.animateTo(1f, tween(650, easing = LinearOutSlowInEasing)) }
+    return drawWithCache {
+        val band = size.width * 0.7f
+        val streak = Brush.linearGradient(
+            listOf(Color.Transparent, Color(0x4DFFFFFF), Color.Transparent),
+            start = Offset.Zero, end = Offset(band, band * 0.35f),
+        )
+        onDrawBehind {
+            if (travel.value < 1f) {
+                translate(left = -band + travel.value * (size.width + band)) { drawRect(streak, size = Size(band, size.height)) }
+            }
+        }
+    }
+}
+
+/**
+ * The one focus treatment. Pictures lift off the page, grow and catch the light ([ring]); anything
+ * made of words turns solid white instead, set by [focusedContainer] and [focusedContent].
+ */
 @Composable
 fun FocusSurface(
     onClick: () -> Unit,
@@ -106,7 +141,7 @@ fun FocusSurface(
     val size by animateFloatAsState(if (focused) scale else 1f, spring(dampingRatio = 0.72f, stiffness = 600f), label = "lift")
     val restingContainer = if (focused) focusedContainer else container
     val restingContent = if (focused) focusedContent else Color.White
-    val focusRing = if (ring) Border(BorderStroke(2.5.dp, Rim), shape = shape) else Border.None
+    val focusRing = if (ring) Border(BorderStroke(2.dp, Rim), shape = shape) else Border.None
     val lifted = if (ring) Glow(Color.Black, 18.dp) else Glow.None
     Surface(
         onClick = onClick,
@@ -141,7 +176,7 @@ fun FocusSurface(
         ),
     ) {
         content()
-        if (focused && ring) Box(Modifier.matchParentSize().background(Sheen))
+        if (focused && ring) Box(Modifier.matchParentSize().background(Sheen).glint())
     }
 }
 
@@ -158,6 +193,8 @@ fun PillButton(
     selected: Boolean = false,
     quiet: Boolean = false,
     overVideo: Boolean = false,
+    /** What a screen reader calls a button that is only a picture. */
+    name: String = label,
 ) {
     var focused by remember { mutableStateOf(false) }
     var centre by remember { mutableStateOf(Offset.Unspecified) }
@@ -173,6 +210,7 @@ fun PillButton(
             .onGloballyPositioned { centre = it.positionOnScreen() + Offset(it.size.width / 2f, it.size.height / 2f) }
             .onFocusChanged { focused = it.isFocused }
             .glideTarget()
+            .then(if (label.isEmpty()) Modifier.semantics { contentDescription = name } else Modifier)
             .then(if (glassy) Modifier.glass(50.dp, overVideo) else Modifier),
         radius = 50.dp,
         container = when {
@@ -188,7 +226,7 @@ fun PillButton(
         Row(
             // One height for every pill: an icon-only pill that is a pixel taller counts as "below"
             // its neighbours, and Down would go sideways to it.
-            Modifier.padding(horizontal = if (label.isEmpty()) 10.dp else 16.dp, vertical = 8.dp).height(20.dp),
+            Modifier.padding(horizontal = if (label.isEmpty()) 11.dp else 17.dp, vertical = 9.dp).height(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
@@ -196,28 +234,62 @@ fun PillButton(
                     painterResource(icon),
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(if (focused) Color.Black else Color.White),
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
                 if (label.isNotEmpty()) Spacer(Modifier.width(8.dp))
             }
-            if (label.isNotEmpty()) Text(label, fontSize = BodyText, fontWeight = FontWeight.Medium, maxLines = 1)
+            if (label.isNotEmpty()) Text(label, style = BodyType, fontWeight = FontWeight.Medium, maxLines = 1)
         }
     }
 }
 
 @Composable
-fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
-    Box(modifier.height(3.dp).background(Color(0x55FFFFFF), CircleShape)) {
+fun ProgressLine(fraction: Float, modifier: Modifier = Modifier, track: Color = Color.White) {
+    Box(modifier.height(4.dp).background(track.copy(alpha = 0.3f), CircleShape)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(Accent, CircleShape))
     }
 }
 
-/** Details separated by dots: "2021 • Drama • 1h 35m". */
+/** Progress between two times. */
+@Composable
+fun TimedProgress(from: String, to: String, fraction: Float, modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(from, style = SmallType)
+        ProgressLine(fraction, Modifier.weight(1f))
+        Text(to, color = Muted, style = SmallType)
+    }
+}
+
+/** One key of the remote and what it does here. */
+@Composable
+fun KeyHint(label: String, @DrawableRes icon: Int? = null, key: String = "", held: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (held) Text("Hold", color = Muted, style = SmallType)
+        Box(
+            Modifier.height(22.dp).defaultMinSize(minWidth = 26.dp).background(Translucent, RoundedCornerShape(7.dp)).padding(horizontal = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (icon != null) Image(painterResource(icon), null, Modifier.size(14.dp))
+            else Text(key, style = SmallType, fontWeight = FontWeight.SemiBold)
+        }
+        Text(label, color = Muted, style = SmallType, maxLines = 1)
+    }
+}
+
+/** Marks what is on the air at this moment. */
+@Composable
+fun LiveBadge() = Text(
+    "Live",
+    Modifier.background(Accent, RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
+    color = Color(0xFF241600), style = SmallType, fontWeight = FontWeight.SemiBold,
+)
+
+/** Details separated by dots: "2021 · Drama · 1h 35m". */
 @Composable
 fun MetaLine(parts: List<String>, modifier: Modifier = Modifier) {
-    val text = parts.filter { it.isNotBlank() }.joinToString("  •  ")
+    val text = parts.filter { it.isNotBlank() }.joinToString("  ·  ")
     if (text.isNotEmpty()) {
-        Text(text, modifier, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, modifier, color = Muted, style = SmallType, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -225,13 +297,12 @@ fun MetaLine(parts: List<String>, modifier: Modifier = Modifier) {
 @Composable
 fun LogoArt(name: String, logo: String, modifier: Modifier = Modifier) {
     var loaded by remember(logo) { mutableStateOf(false) }
-    Box(modifier.background(tintBrush(name)), contentAlignment = Alignment.Center) {
+    Box(modifier.background(LogoSurface), contentAlignment = Alignment.Center) {
         if (!loaded) {
             Text(
                 name,
                 modifier = Modifier.padding(10.dp),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Black,
+                style = HeadingType,
                 textAlign = TextAlign.Center,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -243,22 +314,21 @@ fun LogoArt(name: String, logo: String, modifier: Modifier = Modifier) {
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 onSuccess = { loaded = true },
-                modifier = Modifier.fillMaxSize().padding(14.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 16.dp),
             )
         }
     }
 }
 
 @Composable
-fun PosterArt(name: String, poster: String, modifier: Modifier = Modifier) {
+fun PosterArt(name: String, poster: String, modifier: Modifier = Modifier, named: Boolean = true) {
     var loaded by remember(poster) { mutableStateOf(false) }
     Box(modifier.background(tintBrush(name)), contentAlignment = Alignment.BottomStart) {
-        if (!loaded) {
+        if (!loaded && named) {
             Text(
                 name,
-                modifier = Modifier.padding(8.dp),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Black,
+                modifier = Modifier.padding(12.dp),
+                style = HeadingType,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -336,12 +406,11 @@ fun Shelf(
     items: LazyListScope.(focusedAt: (Int) -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    Column(modifier.padding(bottom = 10.dp)) {
+    Column(modifier.padding(bottom = 12.dp)) {
         Text(
             title,
             Modifier.padding(start = startPadding, bottom = 2.dp),
-            fontSize = TitleText,
-            fontWeight = FontWeight.Bold,
+            style = HeadingType,
             maxLines = 1,
         )
         CompositionLocalProvider(LocalBringIntoViewSpec provides HoldStill) {
@@ -351,7 +420,7 @@ fun Shelf(
                 // The long tail lets the last tile reach the left edge too.
                 // Room above and below for the focused tile to grow into.
                 contentPadding = PaddingValues(start = startPadding, end = 640.dp, top = 9.dp, bottom = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items { index -> scope.launch { state.animateScrollToItem(index) } }
             }

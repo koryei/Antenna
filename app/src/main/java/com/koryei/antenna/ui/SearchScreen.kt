@@ -1,5 +1,6 @@
 package com.koryei.antenna.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,18 +62,16 @@ fun SearchScreen(viewModel: AppViewModel, state: AppState) {
         GlassBox(Modifier.padding(start = SideMargin - 14.dp, bottom = 16.dp), radius = 24.dp) {
         GlideGroup {
         Column(
-            Modifier.padding(14.dp).width(238.dp).focusRestorer(firstKey).focusGroup(),
+            Modifier.padding(14.dp).width(262.dp).focusRestorer(firstKey).focusGroup(),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                search.query.ifEmpty { "Search" },
-                Modifier.padding(start = 6.dp, bottom = 8.dp),
-                color = if (search.query.isEmpty()) Muted else Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(Modifier.padding(start = 8.dp, top = 2.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (search.query.isNotEmpty()) {
+                    Text(search.query, Modifier.weight(1f, fill = false), style = TitleType, fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+                }
+                Box(Modifier.padding(horizontal = 3.dp).width(2.dp).height(26.dp).background(Accent))
+                if (search.query.isEmpty()) Text("Search", color = Muted, style = TitleType, fontSize = 24.sp)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp)) {
                 PillButton("Space", { viewModel.setQuery(search.query + " ") }, Modifier.restorable("key:space"), quiet = true)
                 PillButton("Delete", { viewModel.setQuery(search.query.dropLast(1)) }, Modifier.restorable("key:delete"), quiet = true)
@@ -83,7 +82,7 @@ fun SearchScreen(viewModel: AppViewModel, state: AppState) {
                     row.forEach { letter ->
                         FocusSurface(
                             onClick = { viewModel.setQuery(search.query + letter) },
-                            modifier = Modifier.size(38.dp, 34.dp)
+                            modifier = Modifier.size(42.dp, 38.dp)
                                 .then(if (letter == 'a') Modifier.focusRequester(firstKey) else Modifier)
                                 .restorable("key:$letter", isDefault = letter == 'a')
                                 .glideTarget(),
@@ -93,7 +92,7 @@ fun SearchScreen(viewModel: AppViewModel, state: AppState) {
                             ring = false,
                         ) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(letter.uppercase(), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                Text(letter.uppercase(), style = HeadingType, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
@@ -104,54 +103,52 @@ fun SearchScreen(viewModel: AppViewModel, state: AppState) {
         }
 
         val spotlight = rememberSpotlight()
+        val catalogue by viewModel.catalogue.collectAsStateWithLifecycle()
+        val recents by viewModel.recents.collectAsStateWithLifecycle()
+        val recent = remember(recents, catalogue.channels) {
+            val byId = catalogue.channels.associateBy { it.id }
+            recents.mapNotNull { byId[it.channelId] }
+        }
         val nothing = search.channels.isEmpty() && search.movies.isEmpty() && search.shows.isEmpty()
-        if (nothing) {
-            Text(
-                when {
-                    search.query.isBlank() -> "Find channels, movies and shows."
-                    search.searching -> "Searching…"
-                    else -> "No matches."
-                },
-                Modifier.padding(start = 40.dp, top = 8.dp), color = Muted, fontSize = 16.sp,
-            )
-        } else {
-            CompositionLocalProvider(LocalSpotlight provides spotlight) {
+        val spot = spotlight.spot
+        CompositionLocalProvider(LocalSpotlight provides spotlight) {
             Column(Modifier.fillMaxSize()) {
-            // What has focus, since a tile is only its picture.
-            val spot = spotlight.spot
-            Text(
-                when (spot) {
-                    is Spot.Live -> spot.channel.name
-                    is Spot.Video -> (listOf(spot.title.name) + spot.title.meta()).filter { it.isNotBlank() }.joinToString("  •  ")
-                    null -> ""
-                },
-                Modifier.padding(start = 24.dp, end = SideMargin, bottom = 6.dp).height(22.dp),
-                fontSize = TitleText,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 200.dp)) {
-                if (search.channels.isNotEmpty()) item(key = "channels") {
-                    ChannelShelf("Channels", "found", search.channels, viewModel, state, startPadding = 24.dp)
+                // What has focus, since a tile is only its picture. Otherwise, what happened.
+                val (heading, detail) = when {
+                    nothing && search.query.isBlank() -> "Find something to watch" to "Channels appear as you type. Films and shows join them from the third letter."
+                    nothing && search.searching -> "Searching…" to ""
+                    nothing -> "Nothing called “${search.query.trim()}”" to "Try fewer letters, or another word from the name."
+                    spot is Spot.Live -> spot.channel.name to "Channel ${spot.channel.number}"
+                    spot is Spot.Video -> spot.title.name to spot.title.meta().filter { it.isNotBlank() }.joinToString("  ·  ")
+                    else -> "Results" to if (search.searching) "Still looking for films and shows…" else ""
                 }
-                listOf("Movies" to search.movies, "Shows" to search.shows).forEach { (label, titles) ->
-                    if (titles.isNotEmpty()) item(key = label) {
-                        Shelf(label, startPadding = 24.dp) { focusedAt ->
-                            itemsIndexed(titles, key = { _, it -> it.id }) { index, title ->
-                                TitleTile(
-                                    title,
-                                    onClick = { viewModel.open(Route.Details(title)) },
-                                    onLongClick = { viewModel.toggleSaved(title) },
-                                    onFocused = { focusedAt(index) },
-                                    modifier = Modifier.restorable("$label:${title.id}"),
-                                )
+                Column(Modifier.padding(start = 32.dp, end = SideMargin).height(64.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(heading, style = TitleType, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(detail, color = Muted, style = BodyType, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 200.dp)) {
+                    if (search.query.isBlank() && recent.isNotEmpty()) item(key = "recent") {
+                        ChannelShelf("Recently watched", "again", recent, viewModel, state, startPadding = 32.dp)
+                    }
+                    if (search.channels.isNotEmpty()) item(key = "channels") {
+                        ChannelShelf("Channels", "found", search.channels, viewModel, state, startPadding = 32.dp)
+                    }
+                    listOf("Movies" to search.movies, "Shows" to search.shows).forEach { (label, titles) ->
+                        if (titles.isNotEmpty()) item(key = label) {
+                            Shelf(label, startPadding = 32.dp) { focusedAt ->
+                                itemsIndexed(titles, key = { _, it -> it.id }) { index, title ->
+                                    TitleTile(
+                                        title,
+                                        onClick = { viewModel.open(Route.Details(title)) },
+                                        onLongClick = { viewModel.toggleSaved(title) },
+                                        onFocused = { focusedAt(index) },
+                                        modifier = Modifier.restorable("$label:${title.id}"),
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-            }
             }
         }
     }

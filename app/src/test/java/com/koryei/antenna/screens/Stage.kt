@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onFirst
@@ -145,9 +146,9 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
         settle()
     }
 
-    /** Search has a picture instead of a word: it is the first tab, after the settings button. */
+    /** Search has a picture instead of a word. */
     fun openSearch() {
-        rule.onAllNodes(hasClickAction())[1].performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNode(hasContentDescription("Search")).performSemanticsAction(SemanticsActions.OnClick)
         settle()
     }
 

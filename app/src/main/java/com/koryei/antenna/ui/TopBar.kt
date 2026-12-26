@@ -7,17 +7,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.koryei.antenna.R
+import kotlinx.coroutines.delay
 
 private val tabs = listOf(
     Route.Search to "",
@@ -31,7 +34,7 @@ private val tabs = listOf(
 
 private fun Route.tabName() = key.substringBefore(':')
 
-/** The fixed top navigation: settings on the left, sections in the middle, the name on the right. */
+/** The fixed top navigation: the name on the left, sections in the middle, the time and settings on the right. */
 @Composable
 fun TopBar(current: Route, onOpen: (Route) -> Unit) {
     val memory = LocalFocusMemory.current
@@ -46,35 +49,48 @@ fun TopBar(current: Route, onOpen: (Route) -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = SideMargin, vertical = TopMargin)
             .focusRestorer(selectedTab).focusGroup(),
     ) {
-        PillButton(
-            "", { onOpen(Route.Settings) },
-            Modifier.align(Alignment.CenterStart).restorable("tab:settings"),
-            icon = R.drawable.ic_settings,
-        )
+        Text("Antenna", Modifier.align(Alignment.CenterStart), style = TitleType, fontSize = 19.sp)
         GlassBox(Modifier.align(Alignment.Center), radius = 50.dp) {
-        GlideGroup {
-        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            tabs.forEach { (route, label) ->
-                PillButton(
-                    label,
-                    { go(route) },
-                    Modifier
-                        .then(if (route.tabName() == current.tabName()) Modifier.focusRequester(selectedTab) else Modifier)
-                        .restorable("tab:${route.tabName()}"),
-                    icon = if (route == Route.Search) R.drawable.ic_search else null,
-                    selected = route.tabName() == current.tabName(),
-                    quiet = true,
-                )
+            GlideGroup {
+                Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    tabs.forEach { (route, label) ->
+                        PillButton(
+                            label,
+                            { go(route) },
+                            Modifier
+                                .then(if (route.tabName() == current.tabName()) Modifier.focusRequester(selectedTab) else Modifier)
+                                .restorable("tab:${route.tabName()}"),
+                            icon = if (route == Route.Search) R.drawable.ic_search else null,
+                            selected = route.tabName() == current.tabName(),
+                            quiet = true,
+                            name = label.ifEmpty { "Search" },
+                        )
+                    }
+                }
             }
         }
-        }
-        }
-        Text(
-            "ANTENNA",
+        Row(
             Modifier.align(Alignment.CenterEnd),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 4.sp,
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(clock(), style = BodyType.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Medium)
+            PillButton(
+                "", { onOpen(Route.Settings) }, Modifier.restorable("tab:settings"),
+                icon = R.drawable.ic_settings, name = "Settings",
+            )
+        }
     }
+}
+
+/** The time of day, changing on the minute. */
+@Composable
+private fun clock(): String {
+    val time by produceState(clockTime(System.currentTimeMillis() / 1000)) {
+        while (true) {
+            delay(60_000 - System.currentTimeMillis() % 60_000)
+            value = clockTime(System.currentTimeMillis() / 1000)
+        }
+    }
+    return time
 }
