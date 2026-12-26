@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
@@ -58,6 +59,7 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
     private var activity: ComponentActivity? = null
 
     init {
+        forgetLastApplication()
         PretendKeystore.install()
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         // Pictures are drawn without a graphics chip here, so bitmaps must live in ordinary memory.
@@ -68,6 +70,16 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
                 .crossfade(false)
                 .decoderCoroutineContext(Dispatchers.Default.limitedParallelism(1)).build(),
         )
+    }
+
+    /**
+     * AndroidX keeps its view model factory for the life of the process, with the application it was
+     * first given. Without this, a second test's screens would run on the first test's app and portal.
+     */
+    private fun forgetLastApplication() {
+        val field = ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance")
+        field.isAccessible = true
+        field.set(null, null)
     }
 
     private fun settings() = PortalSettings(portalUrl = portal.url, mac = "00:1A:79:00:00:00", timezone = "Europe/London")
