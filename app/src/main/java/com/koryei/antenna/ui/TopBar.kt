@@ -23,6 +23,7 @@ private val tabs = listOf(
     Route.Search to "",
     Route.Home to "Home",
     Route.Live() to "Live TV",
+    Route.Guide to "Guide",
     Route.Movies to "Movies",
     Route.Shows to "Shows",
     Route.MyList to "My List",

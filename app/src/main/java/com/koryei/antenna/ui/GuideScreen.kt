@@ -1,0 +1,308 @@
+package com.koryei.antenna.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
+import androidx.tv.material3.Text
+import com.koryei.antenna.data.Guide
+import com.koryei.antenna.portal.Channel
+import com.koryei.antenna.portal.Kind
+import com.koryei.antenna.portal.Programme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+private const val ALL = "*"
+private const val MY_LIST = "saved"
+private val ROW = 42.dp
+private val NAMES = 176.dp
+
+private fun nowSeconds() = System.currentTimeMillis() / 1000
+
+private fun day(epochSeconds: Long): String =
+    SimpleDateFormat("EEE d", Locale.getDefault()).format(Date(epochSeconds * 1000))
+
+/**
+ * Channels down, time across. The grid is one focusable thing with its own cursor, so the arrows
+ * behave the same however unevenly the programmes are cut.
+ */
+@UnstableApi
+@Composable
+fun GuideScreen(viewModel: AppViewModel, state: AppState) {
+    val catalogue by viewModel.catalogue.collectAsStateWithLifecycle()
+    if (catalogue.channels.isEmpty()) {
+        ConnectionNotice(state.connection, viewModel::connect) { viewModel.open(Route.Settings) }
+        return
+    }
+    val saved by viewModel.saved.collectAsStateWithLifecycle()
+    val recents by viewModel.recents.collectAsStateWithLifecycle()
+    val listings by viewModel.listings.collectAsStateWithLifecycle()
+    val favourites = remember(saved) { saved.filter { it.kind == Kind.LIVE.api }.map { it.itemId }.toSet() }
+
+    var filter by rememberSaveable { mutableStateOf(ALL) }
+    val channels = remember(catalogue, filter, favourites) {
+        when (filter) {
+            ALL -> catalogue.channels
+            MY_LIST -> catalogue.channels.filter { it.id in favourites }
+            else -> catalogue.channels.filter { it.genreId == filter }
+        }
+    }
+    var selected by rememberSaveable { mutableStateOf("") }
+    val index = channels.indexOfFirst { it.id == selected }.takeIf { it >= 0 }
+        // Start on the channel watched last.
+        ?: channels.indexOfFirst { it.id == recents.firstOrNull()?.channelId }.coerceAtLeast(0)
+    val channel = channels.getOrNull(index)
+
+    var now by remember { mutableLongStateOf(nowSeconds()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = nowSeconds()
+        }
+    }
+    var cursor by rememberSaveable { mutableLongStateOf(0L) }
+    var shownFrom by rememberSaveable { mutableLongStateOf(0L) }
+    val at = maxOf(cursor, now)
+    val from = Guide.window(shownFrom, at, now)
+    SideEffect { shownFrom = from }
+
+    Column(Modifier.fillMaxSize()) {
+        ProgrammeHeader(channel, channel?.let { listings[it.id] }.orEmpty(), at)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = SideMargin, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val filters = buildList {
+                add(ALL to "All")
+                if (favourites.isNotEmpty()) add(MY_LIST to "My List")
+                catalogue.liveCategories.forEach { add(it.id to it.title) }
+            }
+            items(filters, key = { it.first }) { (id, label) ->
+                PillButton(
+                    label, { filter = id },
+                    Modifier.restorable("guide:filter:$id"),
+                    selected = filter == id, quiet = true,
+                )
+            }
+        }
+        if (channel == null) {
+            Text("No channels here.", Modifier.padding(horizontal = SideMargin, vertical = 20.dp), color = Muted)
+            return@Column
+        }
+
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = SideMargin)) {
+            // Keeps the last row clear of the edge a television may crop.
+            val rows = ((maxHeight - 24.dp - TopMargin) / ROW).toInt().coerceAtLeast(1)
+            val timeline = maxWidth - NAMES
+            var top by rememberSaveable { mutableIntStateOf(0) }
+            val first = top.coerceIn((index - rows + 1).coerceAtLeast(0), index)
+            SideEffect { top = first }
+            val visible = channels.subList(first, minOf(first + rows, channels.size))
+            val visibleIds = visible.map { it.id }
+            // Only what is on screen is asked for, and only once the selection rests.
+            LaunchedEffect(visibleIds, from, state.connection) { viewModel.loadListings(visibleIds, from, from + Guide.SPAN) }
+
+            var focused by remember { mutableStateOf(false) }
+            var pressed by remember { mutableStateOf<Key?>(null) }
+            fun move(by: Int) {
+                selected = channels[(index + by).coerceIn(0, channels.lastIndex)].id
+            }
+
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .restorable("guide:grid", isDefault = true)
+                    .onFocusChanged { focused = it.isFocused }
+                    .onKeyEvent { event ->
+                        val down = event.type == KeyEventType.KeyDown
+                        val listing = listings[channel.id].orEmpty()
+                        // OK and ≡ act on release, and only if the press began here.
+                        fun released(act: () -> Unit): Boolean {
+                            if (down) {
+                                pressed = event.key
+                            } else if (pressed == event.key) {
+                                pressed = null
+                                act()
+                            }
+                            return true
+                        }
+                        when (event.key) {
+                            Key.DirectionUp -> when {
+                                index == 0 -> false // On up to the categories.
+                                else -> {
+                                    if (down) move(-1)
+                                    true
+                                }
+                            }
+                            Key.DirectionDown -> {
+                                if (down) move(1)
+                                true
+                            }
+                            Key.MediaRewind, Key.ChannelUp -> {
+                                if (down) move(-rows)
+                                true
+                            }
+                            Key.MediaFastForward, Key.ChannelDown -> {
+                                if (down) move(rows)
+                                true
+                            }
+                            Key.DirectionLeft -> {
+                                if (down) cursor = Guide.earlier(listing, at, now)
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                if (down) cursor = Guide.later(listing, at, now)
+                                true
+                            }
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter ->
+                                released { viewModel.playChannel(channel, channels) }
+                            Key.Menu -> released { viewModel.toggleSaved(channel) }
+                            else -> false
+                        }
+                    }
+                    .focusable(),
+            ) {
+                Row(Modifier.height(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(day(from), Modifier.width(NAMES), color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    repeat((Guide.SPAN / 1800).toInt()) {
+                        Text(clockTime(from + it * 1800), Modifier.width(timeline / 6), color = Muted, fontSize = 12.sp)
+                    }
+                }
+                visible.forEach { row ->
+                    Row(Modifier.height(ROW), verticalAlignment = Alignment.CenterVertically) {
+                        ChannelName(row, row.id == channel.id, row.id in favourites)
+                        Box(Modifier.width(timeline).fillMaxHeight()) {
+                            val slots = Guide.slots(listings[row.id].orEmpty(), from, from + Guide.SPAN)
+                            slots.forEach { slot ->
+                                val width = timeline * ((slot.stop - slot.start).toFloat() / Guide.SPAN)
+                                val chosen = row.id == channel.id && at >= slot.start && at < slot.stop
+                                Box(
+                                    Modifier
+                                        .offset(x = timeline * ((slot.start - from).toFloat() / Guide.SPAN))
+                                        .width(width)
+                                        .fillMaxHeight()
+                                        .padding(1.dp)
+                                        .background(
+                                            when {
+                                                chosen && focused -> Color.White
+                                                chosen -> Translucent
+                                                slot.programme != null && now >= slot.start && now < slot.stop -> PanelFocused
+                                                else -> Panel
+                                            },
+                                            RoundedCornerShape(6.dp),
+                                        ),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (width > 36.dp) {
+                                        Text(
+                                            slot.programme?.title ?: "No information",
+                                            Modifier.padding(horizontal = 8.dp),
+                                            color = when {
+                                                chosen && focused -> Color.Black
+                                                slot.programme == null -> Muted
+                                                else -> Color.White
+                                            },
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            // The present moment.
+                            if (now >= from && now < from + Guide.SPAN) {
+                                Box(
+                                    Modifier
+                                        .offset(x = timeline * ((now - from).toFloat() / Guide.SPAN))
+                                        .width(2.dp).fillMaxHeight().background(Accent),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelName(channel: Channel, chosen: Boolean, saved: Boolean) {
+    Row(Modifier.width(NAMES).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${channel.number}", Modifier.width(36.dp), color = if (saved) Accent else Muted, fontSize = 12.sp, maxLines = 1)
+        Text(
+            channel.name,
+            color = if (chosen) Color.White else Muted,
+            fontSize = 13.sp,
+            fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** What the cursor is on. */
+@Composable
+private fun ProgrammeHeader(channel: Channel?, listing: List<Programme>, at: Long) {
+    Column(Modifier.padding(horizontal = SideMargin).fillMaxWidth().height(80.dp)) {
+        if (channel == null) return@Column
+        val programme = Guide.on(listing, at)
+        Text(
+            programme?.title ?: channel.name,
+            fontSize = 22.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        MetaLine(
+            listOf(
+                programme?.let { "${day(it.start)}  ${clockTime(it.start)}–${clockTime(it.stop)}" }.orEmpty(),
+                channel.name,
+                "OK to watch live",
+                "≡ My List",
+                "◀◀ ▶▶ page",
+            ),
+        )
+        Text(
+            programme?.description.orEmpty(),
+            Modifier.padding(top = 4.dp), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

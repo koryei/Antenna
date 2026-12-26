@@ -49,6 +49,12 @@ Keystore key). Nothing is built into the app. Logs go through one redacting logg
 
 "Open into the last channel" is off by default. When on, starting the app plays that channel.
 
+## TV guide
+
+The Guide tab shows channels down and time across, starting from now. Arrows move, OK watches the
+channel, ≡ adds it to My List, and ⏪ ⏩ jump a screen of channels. It shows what the portal's short
+guide (`get_short_epg`) returns, asks only for the channels on screen, and keeps what it has read.
+
 ## Phone setup
 
 Settings → Set up with your phone shows a QR code and a 6-digit PIN. The TV serves a one-page form on

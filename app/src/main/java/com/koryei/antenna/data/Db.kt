@@ -125,6 +125,9 @@ abstract class CacheDao {
     @Query("SELECT * FROM programmes WHERE channelId = :channelId AND stop > :after ORDER BY start LIMIT 2")
     abstract suspend fun programmes(channelId: String, after: Long): List<ProgrammeRow>
 
+    @Query("SELECT * FROM programmes WHERE channelId = :channelId AND stop > :after ORDER BY start")
+    abstract suspend fun listing(channelId: String, after: Long): List<ProgrammeRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertProgrammes(rows: List<ProgrammeRow>)
 

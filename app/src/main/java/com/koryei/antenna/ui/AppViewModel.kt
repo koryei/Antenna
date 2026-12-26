@@ -72,6 +72,7 @@ sealed interface Route {
     data object Settings : Route { override val key = "settings" }
     data object Check : Route { override val key = "check" }
     data object Phone : Route { override val key = "phone" }
+    data object Guide : Route { override val key = "guide" }
 }
 
 sealed interface Connection {
@@ -215,6 +216,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var playJob: Job? = null
     private var progressJob: Job? = null
     private var guideJob: Job? = null
+    private var listingJob: Job? = null
+    private val _listings = MutableStateFlow<Map<String, List<Programme>>>(emptyMap())
+    /** What the guide grid has read so far, by channel. */
+    val listings: StateFlow<Map<String, List<Programme>>> = _listings.asStateFlow()
     private var searchJob: Job? = null
     private var seriesJob: Job? = null
     private var steadyJob: Job? = null
@@ -306,6 +311,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun load(settings: PortalSettings) {
+        listingJob?.cancel()
+        _listings.value = emptyMap()
         val portal = PortalClient(settings, app.http).also { client = it }
         library.adopt("${PortalUrl.normalize(settings.portalUrl)?.load} ${settings.mac}".hashCode().toString())
         portal.connect()
@@ -484,6 +491,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             delay(settleMs)
             val guide = library.nowAndNext(client, channelId)
             _state.update { it.copy(nowNext = guide) }
+        }
+    }
+
+    /** Fills the guide's visible rows: the cache at once, then the portal, one channel at a time. */
+    fun loadListings(channelIds: List<String>, from: Long, until: Long) {
+        listingJob?.cancel()
+        listingJob = viewModelScope.launch {
+            suspend fun show(id: String) {
+                val listing = library.listing(id, from)
+                // Scrolling through thousands of channels must not keep them all.
+                _listings.update { (if (it.size > 200) emptyMap() else it) + (id to listing) }
+            }
+            channelIds.forEach { show(it) }
+            val portal = client ?: return@launch
+            delay(600)
+            channelIds.forEach { if (library.refreshListing(portal, it, until)) show(it) }
         }
     }
 

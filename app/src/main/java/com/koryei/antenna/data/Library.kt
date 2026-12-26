@@ -37,6 +37,7 @@ class Library(
 
     /** When each channel's guide was last asked for, so a channel without one is not asked again soon. */
     private val guideAskedAt = HashMap<String, Long>()
+    private val listingAskedAt = HashMap<String, Long>()
 
     val channels: Flow<List<Channel>> = cache.channels().map { rows -> rows.map { it.toChannel() } }
     val saved: Flow<List<SavedRow>> = list(Lists.SAVED, -1, SavedRow.serializer())
@@ -79,6 +80,7 @@ class Library(
         if (previous == owner) return
         if (previous != null) cache.clearCache()
         guideAskedAt.clear()
+        listingAskedAt.clear()
         cache.putMeta(MetaRow(OWNER, owner))
     }
 
@@ -128,6 +130,32 @@ class Library(
         return Rules.nowAndNext(rows.map { Programme(it.start, it.stop, it.title, it.description) }, now)
     }
 
+    /** What the cache lists on [channelId] from [from] on. */
+    suspend fun listing(channelId: String, from: Long): List<Programme> =
+        cache.listing(channelId, from).map { Programme(it.start, it.stop, it.title, it.description) }
+
+    /**
+     * Asks the portal for more of one channel's guide when the cache stops short of [until], and not
+     * again for a while. Returns true if there is something new to read.
+     */
+    suspend fun refreshListing(portal: PortalClient, channelId: String, until: Long): Boolean {
+        val now = clock() / 1000
+        if ((cache.listing(channelId, now).maxOfOrNull { it.stop } ?: 0) >= until) return false
+        if (clock() - (listingAskedAt[channelId] ?: 0) < GUIDE_RETRY_MS) return false
+        val fresh = try {
+            portal.shortEpg(channelId, LISTING_SIZE)
+        } catch (e: PortalException) {
+            AppLog.w(e.message.orEmpty())
+            emptyList()
+        }
+        // Noted afterwards, so that a request cut off by scrolling on can be made again.
+        listingAskedAt[channelId] = clock()
+        if (fresh.isEmpty()) return false
+        cache.deleteProgrammes(channelId, now - STALE_SECONDS)
+        cache.insertProgrammes(fresh.map { ProgrammeRow(channelId, it.start, it.stop, it.title, it.description) })
+        return true
+    }
+
     suspend fun markWatched(channelId: String) = change(Unit) { owner ->
         val now = clock()
         entries.put(vault.row(owner, Lists.RECENT, channelId, now, RecentRow.serializer(), RecentRow(channelId, now)))
@@ -171,6 +199,7 @@ class Library(
         const val PROGRESS_LIMIT = 30
         const val SEARCH_LIMIT = 100
         const val GUIDE_RETRY_MS = 10 * 60_000L
+        const val LISTING_SIZE = 24
         const val STALE_SECONDS = 6 * 3600L
     }
 }

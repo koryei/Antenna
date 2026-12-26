@@ -93,8 +93,8 @@ class PortalClient(
     }
 
     /** The current programme and the ones after it. */
-    suspend fun shortEpg(channelId: String): List<Programme> {
-        val js = authorized("itv", "get_short_epg", listOf("ch_id" to channelId, "size" to "4"))
+    suspend fun shortEpg(channelId: String, size: Int = 4): List<Programme> {
+        val js = authorized("itv", "get_short_epg", listOf("ch_id" to channelId, "size" to "$size"))
         val items = js as? JsonArray ?: return emptyList()
         return items.filterIsInstance<JsonObject>().mapNotNull {
             val start = it.text("start_timestamp").toLongOrNull() ?: parseTime(it.text("time"))

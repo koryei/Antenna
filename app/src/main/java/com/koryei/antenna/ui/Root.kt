@@ -83,6 +83,7 @@ private fun Screen(viewModel: AppViewModel, state: AppState, route: Route) {
             when (route) {
                 Route.Home -> HomeScreen(viewModel, state)
                 is Route.Live -> LiveScreen(viewModel, state, route.categoryId)
+                Route.Guide -> GuideScreen(viewModel, state)
                 Route.Movies -> ShelvesScreen(viewModel, state, Kind.MOVIE)
                 Route.Shows -> ShelvesScreen(viewModel, state, Kind.SERIES)
                 Route.MyList -> MyListScreen(viewModel, state)
