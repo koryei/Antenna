@@ -452,6 +452,16 @@ class PortalClientTest {
     }
 
     @Test
+    fun `a bare poster path is found under the portal, not beside its script`() = runBlocking {
+        override = { action, _ ->
+            if (action != "get_ordered_list") null
+            else json("""{"data":[{"id":"1","name":"Film","screenshot_uri":"screenshots/1.jpg"}]}""")
+        }
+        val poster = client().titles(Kind.MOVIE, "*", 1).items.single().poster
+        assertEquals(server.url("/stalker_portal/screenshots/1.jpg").toString(), poster)
+    }
+
+    @Test
     fun `reads the short guide with either kind of time`() = runBlocking {
         override = { action, _ ->
             if (action != "get_short_epg") null

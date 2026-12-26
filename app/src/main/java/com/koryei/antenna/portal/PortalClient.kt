@@ -278,7 +278,8 @@ class PortalClient(
     private fun posterUrl(path: String): String = when {
         path.isEmpty() -> ""
         "://" in path -> path
-        else -> endpoint.load.resolve(path)?.toString().orEmpty()
+        // A bare path belongs under the portal's own folder, as logos do, not beside load.php.
+        else -> endpoint.referer.removeSuffix("c/").toHttpUrlOrNull()?.resolve(path)?.toString().orEmpty()
     }
 
     /** `yyyy-MM-dd HH:mm:ss` in the configured timezone, to epoch seconds. */
