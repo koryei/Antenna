@@ -55,6 +55,22 @@ The Guide tab shows channels down and time across, starting from now. Arrows mov
 channel, ≡ adds it to My List, and ⏪ ⏩ jump a screen of channels. It shows what the portal's short
 guide (`get_short_epg`) returns, asks only for the channels on screen, and keeps what it has read.
 
+## Updates
+
+About once a week the app asks whether to check for a new version; nothing is requested until you say
+yes. If there is one you can choose **Update**, **Later**, **Skip this version** or **Turn off**.
+Settings has the on/off switch and **Update now**.
+
+Releases are read from this repository's GitHub releases. To publish one:
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. Build with `./gradlew assembleRelease`, signed with the same `antenna-sideload.jks` as before. A
+   build signed with another key is refused.
+3. Create a release tagged `v<versionName>` and attach the APK.
+
+Only the public release list and the APK are requested, with nothing about you or your portal. The
+download must match the listed size and SHA-256, carry the same signing key and be newer.
+
 ## Phone setup
 
 Settings → Set up with your phone shows a QR code and a 6-digit PIN. The TV serves a one-page form on

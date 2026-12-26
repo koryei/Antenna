@@ -55,6 +55,12 @@ fun AntennaRoot(viewModel: AppViewModel) {
                         Screen(viewModel, state, route)
                     }
                 }
+                // Only between programmes, never over one.
+                val update by viewModel.update.collectAsStateWithLifecycle()
+                if (route == Route.Home && state.settings.isComplete && state.connection !is Connection.Connecting) {
+                    LaunchedEffect(Unit) { viewModel.offerUpdateCheck() }
+                }
+                UpdateDialog(update, viewModel)
             }
         }
     }
@@ -66,6 +72,10 @@ private fun Screen(viewModel: AppViewModel, state: AppState, route: Route) {
     when (route) {
         Route.Settings -> SettingsScreen(
             state.settings, viewModel::saveSettings, viewModel::finishSettings, viewModel::connect,
+            updates = viewModel.updateChecks.collectAsStateWithLifecycle().value,
+            version = viewModel.version,
+            onUpdates = viewModel::setUpdateChecks,
+            onCheckUpdate = { viewModel.checkForUpdate(asked = true) },
             onCheck = { viewModel.open(Route.Check) },
             onPhone = { viewModel.open(Route.Phone) },
         )

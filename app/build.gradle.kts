@@ -24,8 +24,8 @@ android {
         // 25 = Fire OS 6, the oldest version supported until the stick's version is confirmed.
         minSdk = 25
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     signingConfigs {
@@ -86,6 +86,7 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     // Only its QR writer is kept by the shrinker.
     implementation(libs.zxing.core)
+    implementation(libs.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

@@ -83,6 +83,10 @@ fun SettingsScreen(
     onReload: () -> Unit,
     onCheck: () -> Unit,
     onPhone: () -> Unit,
+    updates: Boolean,
+    version: String,
+    onUpdates: (Boolean) -> Unit,
+    onCheckUpdate: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -121,6 +125,13 @@ fun SettingsScreen(
             ) { onChange { it.copy(openLastChannel = !it.openLastChannel) } }
         }
         item {
+            ChoiceRow(
+                "Check for updates",
+                (if (updates) "Ask me first" else "Off") + "   ·   this is version $version",
+                Modifier.restorable("updates"),
+            ) { onUpdates(!updates) }
+        }
+        item {
             // Coming from the fields lands on Save, not on whatever sits nearest the middle.
             val saveFocus = remember { FocusRequester() }
             Row(
@@ -139,6 +150,7 @@ fun SettingsScreen(
                     PillButton("Reload channels", onReload, Modifier.restorable("reload"), quiet = true)
                     PillButton("Connection check", onCheck, Modifier.restorable("check"), quiet = true)
                 }
+                PillButton("Update now", onCheckUpdate, Modifier.restorable("updateNow"), quiet = true)
             }
         }
         item {

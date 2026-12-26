@@ -1,6 +1,7 @@
 package com.koryei.antenna.ui
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
@@ -39,6 +40,11 @@ import com.koryei.antenna.portal.Template
 import com.koryei.antenna.portal.Title
 import com.koryei.antenna.settings.PortalSettings
 import com.koryei.antenna.setup.SetupServer
+import com.koryei.antenna.update.Installer
+import com.koryei.antenna.update.Release
+import com.koryei.antenna.update.Releases
+import com.koryei.antenna.update.UpdatePreference
+import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
 import java.util.Locale
@@ -144,6 +150,16 @@ data class SeriesState(
 /** [url] is empty when nothing is listening. */
 data class PhoneState(val url: String = "", val pin: String = "", val message: String = "")
 
+/** Where the update question has got to. */
+sealed interface UpdateState {
+    data object Hidden : UpdateState
+    data object AskCheck : UpdateState
+    data object Checking : UpdateState
+    data class Available(val release: Release) : UpdateState
+    data class Downloading(val percent: Int) : UpdateState
+    data class Message(val text: String) : UpdateState
+}
+
 data class CheckState(val lines: List<CheckLine> = emptyList(), val running: Boolean = false)
 
 data class SearchState(
@@ -156,6 +172,10 @@ data class SearchState(
 
 /** How long a channel must be on to count as watched. */
 private const val WATCHED_MS = 5_000L
+
+private const val DAY_MS = 24 * 3600_000L
+private const val ASK_AFTER_LATER_MS = 3 * DAY_MS
+private const val ASK_AFTER_CHECK_MS = 7 * DAY_MS
 
 private const val COUNTDOWN_SECONDS = 10
 private const val MAX_UNATTENDED = 3
@@ -195,6 +215,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var setupServer: SetupServer? = null
     private var setupTimeout: Job? = null
 
+    private val updatePreference = UpdatePreference(app)
+    private var updateJob: Job? = null
+    private val _update = MutableStateFlow<UpdateState>(UpdateState.Hidden)
+    val update: StateFlow<UpdateState> = _update.asStateFlow()
+    private val _updateChecks = MutableStateFlow(updatePreference.enabled)
+    val updateChecks: StateFlow<Boolean> = _updateChecks.asStateFlow()
+    val version: String = Installer.installedVersion(app)
+
     private val _check = MutableStateFlow(CheckState())
     val check: StateFlow<CheckState> = _check.asStateFlow()
 
@@ -231,6 +259,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val shelfRequests = Semaphore(2)
 
     init {
+        Installer.clear(app, olderThanMs = 3600_000L)
         viewModelScope.launch {
             val settings = app.settingsStore.data.first()
             _state.update {
@@ -508,6 +537,96 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             delay(600)
             channelIds.forEach { if (library.refreshListing(portal, it, until)) show(it) }
         }
+    }
+
+    // Updates
+
+    /** Asks whether to check, if it is time to. Nothing is sent until the viewer says so. */
+    fun offerUpdateCheck() {
+        if (_update.value != UpdateState.Hidden || !updatePreference.enabled) return
+        if (System.currentTimeMillis() < updatePreference.nextAsk) return
+        _update.value = UpdateState.AskCheck
+    }
+
+    /** [asked] is true from Settings, where a skipped version is shown again. */
+    fun checkForUpdate(asked: Boolean = false) {
+        updateJob?.cancel()
+        _update.value = UpdateState.Checking
+        updatePreference.nextAsk = System.currentTimeMillis() + ASK_AFTER_CHECK_MS
+        updateJob = viewModelScope.launch {
+            val release = try {
+                Releases.latest(app.http)
+            } catch (e: IOException) {
+                AppLog.e("update check failed", e)
+                _update.value = UpdateState.Message("Could not check for updates. Try again later.")
+                return@launch
+            }
+            _update.value = when {
+                release != null && Releases.isNewer(release.version, version) &&
+                    (asked || release.version != updatePreference.skipped) -> UpdateState.Available(release)
+                else -> UpdateState.Message("You have the latest version ($version).")
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val release = (_update.value as? UpdateState.Available)?.release ?: return
+        updateJob?.cancel()
+        _update.value = UpdateState.Downloading(0)
+        updateJob = viewModelScope.launch {
+            Installer.clear(app)
+            val file = File(Installer.folder(app), "antenna.apk")
+            val problem = try {
+                Releases.download(app.http, release, file) { percent ->
+                    _update.update { if (it is UpdateState.Downloading) UpdateState.Downloading(percent) else it }
+                }
+                Installer.problemWith(app, file)
+            } catch (e: IOException) {
+                AppLog.e("update download failed", e)
+                "The download did not finish. Try again later."
+            }
+            _update.value = if (problem != null) {
+                file.delete()
+                UpdateState.Message(problem)
+            } else {
+                try {
+                    Installer.open(app, file)
+                    UpdateState.Message(
+                        "Choose Install on the next screen. If your Fire TV blocks it, allow Antenna under " +
+                            "Settings → My Fire TV → Developer options → Install unknown apps.",
+                    )
+                } catch (e: ActivityNotFoundException) {
+                    AppLog.e("no installer on this device", e)
+                    UpdateState.Message("This device has no installer. Update with adb instead.")
+                }
+            }
+        }
+    }
+
+    fun updateLater() {
+        updatePreference.nextAsk = System.currentTimeMillis() + ASK_AFTER_LATER_MS
+        closeUpdate()
+    }
+
+    fun skipUpdate() {
+        (_update.value as? UpdateState.Available)?.let { updatePreference.skipped = it.release.version }
+        closeUpdate()
+    }
+
+    fun turnOffUpdates() {
+        setUpdateChecks(false)
+        _update.value = UpdateState.Message("Update checks are off. You can turn them on in Settings.")
+    }
+
+    fun setUpdateChecks(on: Boolean) {
+        updatePreference.enabled = on
+        updatePreference.nextAsk = 0
+        _updateChecks.value = on
+    }
+
+    fun closeUpdate() {
+        updateJob?.cancel()
+        _update.value = UpdateState.Hidden
     }
 
     // Search
