@@ -1,6 +1,8 @@
 package com.koryei.antenna.screens
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -57,6 +59,9 @@ class InventedPortal : AutoCloseable {
 
     @Volatile var refuse = false
 
+    /** While set, lists of films and shows wait for it to open. */
+    @Volatile var holdLists: CountDownLatch? = null
+
     /** When something was last asked for, on the [System.nanoTime] clock. */
     @Volatile var lastAsked = 0L
         private set
@@ -95,7 +100,10 @@ class InventedPortal : AutoCloseable {
             )
             "get_all_channels" -> json("""{"data":[${channels.withIndex().joinToString { (index, it) -> channel(index, it) }}]}""")
             "get_short_epg" -> json(guide(request.url.queryParameter("ch_id").orEmpty().toInt()))
-            "get_ordered_list" -> json(list(request, if (series) shows else movies))
+            "get_ordered_list" -> {
+                holdLists?.await(20, TimeUnit.SECONDS)
+                json(list(request, if (series) shows else movies))
+            }
             else -> json("""{"error":"nothing plays in a screenshot"}""")
         }
     }

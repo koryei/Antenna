@@ -9,9 +9,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -21,6 +28,8 @@ import com.koryei.antenna.portal.Kind
 import kotlinx.coroutines.delay
 
 private const val LOAD_AHEAD = 5
+
+private enum class RowShows { WAITING, RETRY, ITEMS, NOTHING }
 
 /** Movies or shows: one row per category, each filled a page at a time as it is reached. */
 @UnstableApi
@@ -90,19 +99,43 @@ internal fun CategoryShelf(
         }
     }
 
-    if (shelf.items.isEmpty() && !shelf.hasMore && shelf.error == null) return
+    // Tiles are swapped as the row fills or fails, and focus would vanish with the one that had it.
+    var held by remember { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val shows = when {
+        shelf.items.isNotEmpty() -> RowShows.ITEMS
+        shelf.error != null -> RowShows.RETRY
+        shelf.hasMore -> RowShows.WAITING
+        else -> RowShows.NOTHING
+    }
+    // Read before the old tiles are taken away, while one of them may still have focus.
+    val follow = remember(shows) { held }
+    LaunchedEffect(shows) {
+        if (!follow) return@LaunchedEffect
+        withFrameNanos {}
+        if (shows != RowShows.NOTHING) runCatching { first.requestFocus() }
+        else if (!focus.moveFocus(FocusDirection.Down)) focus.moveFocus(FocusDirection.Up)
+    }
+    fun Modifier.takesOver(index: Int) = if (index == 0) focusRequester(first) else this
+
+    // An empty row goes away, once focus has left it.
+    if (shows == RowShows.NOTHING && !held) return
 
     val name = heading ?: category.title
     // The details of a failure belong in the log, not across the screen.
     val title = if (shelf.error == null) name else "$name · couldn't load"
     val row = if (heading == null) "shelf${category.id}" else "home:${kind.api}"
-    Shelf(title) { focusedAt ->
-        if (shelf.error != null && shelf.items.isEmpty()) {
+    Shelf(title, Modifier.onFocusChanged { held = it.hasFocus }) { focusedAt ->
+        if (shows == RowShows.RETRY) {
             item(key = "retry") {
-                PillButton("Try again", { viewModel.retryShelf(kind, category.id) }, Modifier.restorable("$row:retry"))
+                PillButton(
+                    "Try again", { viewModel.retryShelf(kind, category.id) },
+                    Modifier.takesOver(0).restorable("$row:retry"),
+                )
             }
         } else if (shelf.items.isEmpty()) {
-            items(7, key = { "placeholder$it" }) { PlaceholderTile(Modifier.height(PosterTileHeight)) }
+            items(7, key = { "placeholder$it" }) { PlaceholderTile(Modifier.takesOver(it).height(PosterTileHeight)) }
         }
         itemsIndexed(shelf.items, key = { _, it -> it.id }) { index, item ->
             TitleTile(
@@ -113,7 +146,7 @@ internal fun CategoryShelf(
                     focusedIndex = index
                     focusedAt(index)
                 },
-                modifier = Modifier.restorable(
+                modifier = Modifier.takesOver(index).restorable(
                     "$row:${item.id}",
                     isDefault = heading == null && category.id == "*" && index == 0,
                 ),
