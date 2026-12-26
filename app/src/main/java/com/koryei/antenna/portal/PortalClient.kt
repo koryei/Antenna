@@ -72,7 +72,9 @@ class PortalClient(
     private class TokenRejected(val detail: String) : Exception(detail)
 
     private companion object {
-        const val MAX_EPISODE_PAGES = 20
+        const val MAX_PAGES = 20
+        val SEASON_NUMBER = Regex("""(?i)(?:season|\bs)\s*(\d+)""")
+        val FIRST_NUMBER = Regex("""\d+""")
         val BOM = "efbbbf".decodeHex()
         /** Bytes. A channel list is far longer than this. */
         const val SHORT_REPLY = 4_096L
@@ -159,16 +161,20 @@ class PortalClient(
     }
 
     suspend fun seasons(seriesId: String): List<Season> {
-        val (items, _) = orderedList(Kind.SERIES, listOf("movie_id" to seriesId, "season_id" to "0", "episode_id" to "0", "p" to "1"))
-        return items.distinctById { it.text("id") }.map {
+        val items = everyPage(listOf("movie_id" to seriesId, "season_id" to "0", "episode_id" to "0"))
+        return items.map {
             Season(
                 id = it.text("id"),
                 name = it.text("name"),
                 cmd = it.text("cmd"),
                 episodeNumbers = it.numbers("series"),
             )
-        }.sortedBy { season -> season.name.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        }.sortedBy { seasonNumber(it.name) }
     }
+
+    /** "Season 2 (2021)" is season 2. */
+    private fun seasonNumber(name: String): Int =
+        (SEASON_NUMBER.find(name)?.groupValues?.get(1) ?: FIRST_NUMBER.find(name)?.value)?.toIntOrNull() ?: 0
 
     /** Episodes of a season, paging through the portal's list only as far as that one season. */
     suspend fun episodes(seriesId: String, season: Season): List<Episode> {
@@ -177,16 +183,25 @@ class PortalClient(
                 Episode(id = "${season.id}:$it", name = "Episode $it", cmd = season.cmd, series = it.toString())
             }
         }
-        val found = mutableListOf<Episode>()
-        for (page in 1..MAX_EPISODE_PAGES) {
-            val (items, js) = orderedList(
-                Kind.SERIES,
-                listOf("movie_id" to seriesId, "season_id" to season.id, "episode_id" to "0", "p" to page.toString()),
-            )
-            found += items.map { Episode(it.text("id"), it.text("name"), it.text("cmd"), series = "") }
-            if (items.isEmpty() || found.size >= (js.text("total_items").toIntOrNull() ?: 0)) break
+        val items = everyPage(listOf("movie_id" to seriesId, "season_id" to season.id, "episode_id" to "0"))
+        return items.map { Episode(it.text("id"), it.text("name"), it.text("cmd"), series = "") }
+    }
+
+    /**
+     * Every page of a show's seasons or episodes, each ID once. A portal may leave out the total, so
+     * the end is also a short page, or one with nothing new on it.
+     */
+    private suspend fun everyPage(params: List<Pair<String, String>>): List<JsonObject> {
+        val found = LinkedHashMap<String, JsonObject>()
+        for (page in 1..MAX_PAGES) {
+            val (items, js) = orderedList(Kind.SERIES, params + ("p" to page.toString()))
+            val before = found.size
+            for (item in items) item.text("id").takeIf { it.isNotEmpty() }?.let { found.putIfAbsent(it, item) }
+            val total = js.text("total_items").toIntOrNull() ?: 0
+            val last = if (total > 0) found.size >= total else items.size < (js.text("max_page_items").toIntOrNull() ?: 0)
+            if (last || found.size == before) break
         }
-        return found.distinctById { it.id }
+        return found.values.toList()
     }
 
     /** For portals that keep the playable command on a file list under a movie or episode. */

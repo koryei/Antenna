@@ -396,6 +396,44 @@ class PortalClientTest {
     }
 
     @Test
+    fun `long shows are read past the first page, with or without a total`() = runBlocking {
+        for (total in listOf(""","total_items":5""", "")) {
+            seen.clear()
+            override = { action, _ ->
+                if (action != "get_ordered_list") {
+                    null
+                } else {
+                    val page = seen.last().request.url.queryParameter("p")!!.toInt()
+                    val ids = (1..5).chunked(2).getOrElse(page - 1) { emptyList() }
+                    json("""{"max_page_items":2$total,"data":[${ids.joinToString { """{"id":"$it","name":"Season $it (2020)"}""" }}]}""")
+                }
+            }
+            val client = client()
+            val seasons = client.seasons("8")
+            assertEquals(total, listOf("1", "2", "3", "4", "5"), seasons.map { it.id })
+            assertEquals(total, 5, client.episodes("8", seasons.first()).size)
+            // Three pages each: the short third one ends it without asking for a fourth.
+            assertEquals(total, 6, actions().count { it == "get_ordered_list" })
+        }
+    }
+
+    @Test
+    fun `a portal that repeats its first page is not asked for it again and again`() = runBlocking {
+        override = { action, _ -> if (action == "get_ordered_list") json("""{"data":[{"id":"1","name":"S1"}]}""") else null }
+        assertEquals(1, client().seasons("8").size)
+        assertEquals(2, actions().count { it == "get_ordered_list" })
+    }
+
+    @Test
+    fun `seasons are ordered by their own number, not every digit in the name`() = runBlocking {
+        override = { action, _ ->
+            if (action != "get_ordered_list") null
+            else json("""{"data":[{"id":"b","name":"Season 10 (1999)"},{"id":"a","name":"Season 2 (2021)"}],"total_items":2}""")
+        }
+        assertEquals(listOf("a", "b"), client().seasons("8").map { it.id })
+    }
+
+    @Test
     fun `reads the short guide with either kind of time`() = runBlocking {
         override = { action, _ ->
             if (action != "get_short_epg") null
