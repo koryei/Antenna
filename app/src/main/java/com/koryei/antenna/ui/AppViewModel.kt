@@ -20,6 +20,7 @@ import com.koryei.antenna.data.Rules
 import com.koryei.antenna.data.awaitRetry
 import com.koryei.antenna.data.storedTitle
 import com.koryei.antenna.log.AppLog
+import com.koryei.antenna.log.Redactor
 import com.koryei.antenna.net.awaitNetwork
 import com.koryei.antenna.net.isOnline
 import com.koryei.antenna.net.localAddress
@@ -336,7 +337,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(connection = Connection.Connecting(note)) }
                 }
                 if (!again) {
-                    val detail = error.message.orEmpty()
+                    // Shown on screen, where it may be photographed and passed on.
+                    val detail = Redactor.redact(error.message.orEmpty())
                     val failed = if (error is PortalException) Connection.Failed(Faults.signIn(error), detail) else Connection.Failed(detail)
                     _state.update { it.copy(connection = failed) }
                     break

@@ -34,6 +34,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromStream
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -61,7 +62,10 @@ class PortalClient(
 
     init {
         Redactor.register(
-            settings.mac, settings.serialNumber, settings.deviceId, settings.deviceId2, settings.signature,
+            settings.mac, settings.mac.replace(":", ""), settings.serialNumber, settings.deviceId,
+            settings.deviceId2, settings.signature,
+            // Errors name the portal without a URL around it, both as typed and as sent.
+            endpoint.load.host, settings.portalUrl.trim().substringAfter("://").substringBefore('/').substringBefore(':'),
         )
     }
 
@@ -71,6 +75,7 @@ class PortalClient(
         const val MAX_EPISODE_PAGES = 20
         val BOM = "efbbbf".decodeHex()
         val wire = Json { ignoreUnknownKeys = true }
+        val PLAIN_WORD = Regex("[A-Za-z0-9_]{1,20}")
     }
 
     /** handshake followed by get_profile. */
@@ -201,9 +206,17 @@ class PortalClient(
 
         val url = StreamCmd.stripPrefix(js.text("cmd"))
         if (!url.contains("://")) {
-            val problem = if (url.isEmpty()) "no stream address returned" else "unsupported command \"${url.substringBefore(' ')}\""
+            // Only a plain word is repeated back: anything else may be an address.
+            val word = url.substringBefore(' ')
+            val problem = when {
+                url.isEmpty() -> "no stream address returned"
+                PLAIN_WORD.matches(word) -> "unsupported command \"$word\""
+                else -> "unsupported command"
+            }
             throw PortalException("create_link", problem)
         }
+        // The stream server is often not the portal, and its errors must not name it either.
+        Redactor.register(url.toHttpUrlOrNull()?.host)
         return url
     }
 
@@ -362,7 +375,7 @@ class PortalClient(
             Json.parseToJsonElement(text)
         } catch (e: Exception) {
             // Only non-JSON bodies are quoted (an HTML error page, a plain message).
-            val snippet = if (text.startsWith("{") || text.startsWith("[")) "(truncated JSON)" else text.take(160)
+            val snippet = if (text.startsWith("{") || text.startsWith("[")) "(truncated JSON)" else snippet(text)
             AppLog.e("action=$action parse error, length=${text.length} body=$snippet")
             throw PortalException(action, "The portal did not return JSON")
         }
@@ -374,6 +387,10 @@ class PortalClient(
         if (error.startsWith("Authorization failed", ignoreCase = true)) throw TokenRejected(error)
         return js
     }
+
+    /** The start of an error page. Redacted before cutting, so a cut cannot leave half an address. */
+    private fun snippet(text: String): String =
+        Redactor.maskHostNames(Redactor.redact(text.take(2_000))).take(160)
 
     private fun refusal(text: String) {
         if (text.startsWith("Authorization failed", ignoreCase = true) ||
@@ -391,7 +408,7 @@ class PortalClient(
         if (!body.peek().readUtf8Line().orEmpty().trimStart().startsWith("{")) {
             val text = body.readUtf8().trim()
             refusal(text)
-            AppLog.e("action=$action parse error, length=${text.length} body=${text.take(160)}")
+            AppLog.e("action=$action parse error, length=${text.length} body=${snippet(text)}")
             throw PortalException(action, "The portal did not return JSON")
         }
         val page = try {

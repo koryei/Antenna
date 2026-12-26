@@ -216,6 +216,40 @@ class PortalClientTest {
     }
 
     @Test
+    fun `neither the portal nor the stream server is named in logs or errors`() {
+        val portal = "secret-portal.invalid"
+        val failed = assertThrows(PortalException::class.java) {
+            runBlocking { client(settings().copy(portalUrl = "http://$portal/c/")).connect() }
+        }
+        val line = runBlocking {
+            override = { action, _ ->
+                if (action == "create_link") json("""{"cmd":"http://secret-cdn.example/1.ts"}""") else null
+            }
+            client().createLink("x")
+            // What a player or socket error would say, with no URL around the names.
+            AppLog.e("playback error", java.io.IOException("secret-cdn.example closed, box 001A79ABCDEF"))
+            logs.last()
+        }
+
+        val everything = logs.joinToString("\n") + failed.message
+        for (secret in listOf("secret-portal", "secret-cdn", "001A79ABCDEF")) {
+            assertFalse("$secret in:\n$everything", everything.contains(secret, ignoreCase = true))
+        }
+        assertTrue(line, line.startsWith("playback error <- IOException"))
+    }
+
+    @Test
+    fun `an error page is logged without the names on it`() {
+        override = { action, _ ->
+            if (action == "handshake") MockResponse(body = "<html>Blocked by billing.reseller.example</html>") else null
+        }
+        assertThrows(PortalException::class.java) { runBlocking { client().connect() } }
+        val everything = logs.joinToString("\n")
+        assertTrue(everything, everything.contains("Blocked by"))
+        assertFalse(everything, everything.contains("reseller"))
+    }
+
+    @Test
     fun `portal errors are reported with the action name`() {
         override = { action, _ -> if (action == "create_link") json("""{"cmd":"","error":"limit"}""") else null }
         val error = assertThrows(PortalException::class.java) { runBlocking { client().createLink("x") } }

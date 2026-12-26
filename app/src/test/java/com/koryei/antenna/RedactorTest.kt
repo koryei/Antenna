@@ -46,7 +46,19 @@ class RedactorTest {
     @Test
     fun `keeps what is needed to debug`() {
         assertEquals("action=handshake http=200 ms=41", Redactor.redact("action=handshake http=200 ms=41"))
-        assertEquals("http://h.example:8080/***", Redactor.redact("http://h.example:8080/a/b?c=1"))
+        assertEquals("http://***/***", Redactor.redact("http://h.example:8080/a/b?c=1"))
+        assertEquals("PORTAL version: 5.3.0 at 12:34:56", Redactor.redact("PORTAL version: 5.3.0 at 12:34:56"))
+    }
+
+    @Test
+    fun `hides servers that network errors name without a URL`() {
+        assertHides("open http://portal-one.example:8080/c/", "portal-one")
+        assertHides("""Unable to resolve host "cdn-two.example": No address""", "cdn-two")
+        assertHides("Failed to connect to cdn-two.example/203.0.113.9:8080", "cdn-two", "203.0.113.9")
+        assertHides("failed to connect to /2001:db8::7 (port 80)", "2001:db8")
+        assertHides("connect to [2001:db8:0:0:0:0:0:7]:80 refused", "2001:db8")
+        assertHides("CLEARTEXT communication to cdn-two.example not permitted", "cdn-two")
+        assertHides("Hostname cdn-two.example not verified:\n subjectAltNames: [other.example]", "cdn-two", "other.example")
     }
 
     @Test
