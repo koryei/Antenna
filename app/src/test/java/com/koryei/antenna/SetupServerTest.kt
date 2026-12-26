@@ -91,6 +91,15 @@ class SetupServerTest {
     }
 
     @Test
+    fun aMisspeltTimezoneIsRefused() {
+        val (code, page) = send(fields = arrayOf(*good, "timezone" to "America/NewYork"))
+        assertEquals(422, code)
+        assertTrue("timezone" in page)
+        assertNull(outcomes.poll())
+        assertEquals(200, send(fields = arrayOf(*good, "timezone" to "America/New_York")).first)
+    }
+
+    @Test
     fun anotherNameForTheTvIsRefused() {
         assertEquals(403, get(mapOf("Host" to "evil.example")).first)
     }

@@ -6,6 +6,7 @@ import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.koryei.antenna.portal.PortalUrl
 import com.koryei.antenna.settings.PortalSettings
+import com.koryei.antenna.settings.isTimezone
 import com.koryei.antenna.settings.normalizeMac
 import java.io.BufferedInputStream
 import java.io.Closeable
@@ -178,6 +179,8 @@ class SetupServer(
             mac.isEmpty() && current.mac.isEmpty() -> "Enter the MAC address."
             portalUrl.isNotEmpty() && PortalUrl.normalize(portalUrl) == null -> "That is not a valid portal URL."
             mac.isNotEmpty() && normalizeMac(mac) == null -> "A MAC address has 12 characters, 0-9 and A-F."
+            value("timezone").isNotEmpty() && !isTimezone(value("timezone")) ->
+                "That timezone is not one the TV knows. Write it like Europe/London."
             else -> null
         }
         if (problem != null) return Answer("422 Unprocessable Content", form(values, problem))

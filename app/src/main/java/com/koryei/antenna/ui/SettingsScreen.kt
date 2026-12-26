@@ -42,6 +42,7 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.Text
 import com.koryei.antenna.portal.PortalUrl
 import com.koryei.antenna.settings.PortalSettings
+import com.koryei.antenna.settings.isTimezone
 import com.koryei.antenna.settings.normalizeMac
 
 private class Field(
@@ -63,7 +64,7 @@ private val portalFields = listOf(
     Field(
         "MAC address", { it.mac },
         { s, v -> if (v.isEmpty()) s.copy(mac = "") else normalizeMac(v)?.let { s.copy(mac = it) } }, about = "How your provider recognises this TV. Twelve characters; the colons are optional."),
-    Field("Timezone", { it.timezone }, { s, v -> s.copy(timezone = v) }, about = "Used to read the times in the TV guide."),
+    Field("Timezone", { it.timezone }, { s, v -> if (isTimezone(v)) s.copy(timezone = v) else null }, about = "Used to read the times in the TV guide."),
     Field("Language", { it.language }, { s, v -> s.copy(language = v) }, about = "The language asked of the portal, and the soundtrack chosen first."),
 )
 

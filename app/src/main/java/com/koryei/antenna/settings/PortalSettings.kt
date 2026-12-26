@@ -40,6 +40,13 @@ data class PortalSettings(
     override fun toString() = "PortalSettings(redacted)"
 }
 
+/**
+ * Whether the TV knows this timezone. An unknown one is read as GMT without a word, which would
+ * shift every time in the guide.
+ */
+fun isTimezone(input: String): Boolean =
+    input in TimeZone.getAvailableIDs() || TimeZone.getTimeZone(input).id != "GMT"
+
 /** Accepts `00:1a:79:…`, `00-1A-79-…` or twelve hex digits, which is easier to type on a remote. */
 fun normalizeMac(input: String): String? {
     val hex = input.filterNot { it == ':' || it == '-' || it.isWhitespace() }.uppercase()
