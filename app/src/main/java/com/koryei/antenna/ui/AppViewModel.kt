@@ -396,6 +396,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         portal.connect()
         if (openLastPending) openLast()
         library.refreshLive(portal, reload)
+        // A row that asked during a failed try is asked again now that the portal answers.
+        _shelves.update { shelves -> shelves.filterValues { it.error == null } }
         _state.update { it.copy(connection = Connection.Online) }
         // Live TV works without these, so a portal with no films is not an error.
         for (kind in listOf(Kind.MOVIE, Kind.SERIES)) attempt("categories") {

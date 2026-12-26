@@ -38,6 +38,8 @@ class AppViewModelTest {
     private val server = MockWebServer()
     private val actions = CopyOnWriteArrayList<String>()
     private val previousSink = AppLog.sink
+    @Volatile private var listsFail = false
+    @Volatile private var channelsFail = false
     private lateinit var viewModel: AppViewModel
 
     @Before
@@ -52,7 +54,9 @@ class AppViewModelTest {
                     "handshake" -> """{"token":"T"}"""
                     "get_profile" -> """{"status":0}"""
                     "get_genres", "get_categories" -> "[]"
-                    "get_all_channels" -> """{"data":[]}"""
+                    "get_all_channels" -> if (channelsFail) return MockResponse(code = 502) else """{"data":[]}"""
+                    "get_ordered_list" ->
+                        if (listsFail) return MockResponse(code = 500) else """{"data":[],"total_items":0}"""
                     "create_link" -> return MockResponse(code = 502)
                     else -> return MockResponse(code = 404)
                 }
@@ -85,6 +89,21 @@ class AppViewModelTest {
             Thread.sleep(10)
         }
         throw AssertionError("timed out; requests: $actions, state: ${viewModel.state.value.status}")
+    }
+
+    @Test
+    fun aRowThatFailedWhileSigningInIsAskedForAgainOnceOnline() {
+        val key = viewModel.shelfKey(Kind.MOVIE, "1")
+        // The channel list fails once, so signing in is tried again two seconds later.
+        channelsFail = true
+        listsFail = true
+        viewModel.reloadChannels()
+        viewModel.loadShelf(Kind.MOVIE, "1")
+        waitUntil { viewModel.shelves.value[key]?.error != null }
+        channelsFail = false
+        waitUntil { viewModel.state.value.connection == Connection.Online }
+
+        assertEquals(null, viewModel.shelves.value[key])
     }
 
     @Test
