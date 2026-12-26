@@ -22,6 +22,8 @@ computer: they say nothing about speed, video or a real television.
 - The first redesign of every screen is in, with an episode list inside the player.
 - Paused: the interface is now being designed on Doop with live feedback. Make no more visual changes
   here until the approved design arrives, then implement that.
-- Waiting: the new mark (rabbit ears). No mark goes into the app until it is approved.
+- Decided: the logo, a circle cut in four with one square corner, and the lowercase name beside it. Off-white
+  `#ECEDEF` on near-black `#0A0A0B`, no other colour. It is in the top bar, the launcher icon and the TV banner.
+  The shapes are final: `drawable/logo.xml` holds them.
 - Then: `DESIGN.md`, and a short opening animation with sound built from the mark. It must be skippable,
   never delay loading, and not replay when the app is resumed.
