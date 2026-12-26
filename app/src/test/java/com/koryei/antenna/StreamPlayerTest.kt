@@ -29,6 +29,8 @@ class StreamPlayerTest {
         assertEquals(1, stream.player.mediaItemCount)
 
         stream.releaseItem()
+        // Retry relies on this: an emptied player does not report where the failed item was.
+        assertEquals(0L, stream.player.currentPosition)
         stream.play("http://127.0.0.1:1/live.m3u8", "test", "en")
         assertEquals(0L, stream.player.currentPosition.coerceAtLeast(0))
         assertEquals("application/x-mpegURL", stream.player.currentMediaItem?.localConfiguration?.mimeType)
