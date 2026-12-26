@@ -1,0 +1,5 @@
+# Android compiles these ahead of time, on a sideloaded app some while after first use, so first
+# screens and scrolling need less warm-up.
+# The Compose and player libraries bring their own rules.
+HSPLcom/koryei/antenna/**->**(**)**
+Lcom/koryei/antenna/**;

@@ -15,17 +15,30 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromStream
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okio.BufferedSource
+import okio.ByteString.Companion.decodeHex
 
 class PortalClient(
     private val settings: PortalSettings,
@@ -56,6 +69,8 @@ class PortalClient(
 
     private companion object {
         const val MAX_EPISODE_PAGES = 20
+        val BOM = "efbbbf".decodeHex()
+        val wire = Json { ignoreUnknownKeys = true }
     }
 
     /** handshake followed by get_profile. */
@@ -73,22 +88,23 @@ class PortalClient(
             .filter { it.id.isNotEmpty() }
     }
 
+    /**
+     * By far the largest reply: tens of megabytes for a long list, most of it fields the app has no
+     * use for. It is decoded as it arrives, keeping only what is shown, so it never sits whole in memory.
+     */
     suspend fun channels(): List<Channel> {
-        val js = authorized("itv", "get_all_channels")
-        val items = (js as? JsonObject)?.get("data") as? JsonArray ?: throw unexpected("get_all_channels", js)
+        val items = authorized("itv", "get_all_channels", read = ::readChannels)
         return withContext(Dispatchers.Default) {
-            items.filterIsInstance<JsonObject>()
-                .map {
-                    Channel(
-                        id = it.text("id"),
-                        number = it.text("number").toIntOrNull() ?: 0,
-                        name = it.text("name"),
-                        genreId = it.text("tv_genre_id"),
-                        cmd = it.text("cmd"),
-                        logo = logoUrl(it.text("logo")),
-                    )
-                }
-                .sortedBy { it.number }
+            items.map {
+                Channel(
+                    id = it.id,
+                    number = it.number.toIntOrNull() ?: 0,
+                    name = it.name,
+                    genreId = it.genre,
+                    cmd = it.cmd,
+                    logo = logoUrl(it.logo),
+                )
+            }.sortedBy { it.number }
         }
     }
 
@@ -240,15 +256,22 @@ class PortalClient(
         type: String,
         action: String,
         params: List<Pair<String, String>> = emptyList(),
-    ): JsonElement {
+    ): JsonElement = authorized(type, action, params, ::readJson)
+
+    private suspend fun <T> authorized(
+        type: String,
+        action: String,
+        params: List<Pair<String, String>> = emptyList(),
+        read: (action: String, body: BufferedSource) -> T,
+    ): T {
         val used = token ?: authenticate(stale = null)
         return try {
-            request(type, action, params, used)
+            request(type, action, params, used, read)
         } catch (rejected: TokenRejected) {
             AppLog.w("action=$action token rejected (${rejected.detail}), signing in again")
             val fresh = authenticate(stale = used)
             try {
-                request(type, action, params, fresh)
+                request(type, action, params, fresh, read)
             } catch (again: TokenRejected) {
                 throw PortalException(action, "The portal rejected a new token (${again.detail})")
             }
@@ -267,7 +290,7 @@ class PortalClient(
 
     private suspend fun handshake(): String {
         val js = try {
-            request("stb", "handshake", template.params(settings.handshakeParams), null)
+            request("stb", "handshake", template.params(settings.handshakeParams), null, ::readJson)
         } catch (rejected: TokenRejected) {
             throw PortalException("handshake", rejected.detail)
         }
@@ -279,7 +302,7 @@ class PortalClient(
 
     private suspend fun getProfile(fresh: String) {
         val js = try {
-            request("stb", "get_profile", template.params(settings.profileParams), fresh)
+            request("stb", "get_profile", template.params(settings.profileParams), fresh, ::readJson)
         } catch (rejected: TokenRejected) {
             throw PortalException("get_profile", rejected.detail)
         }
@@ -292,12 +315,13 @@ class PortalClient(
         if (blocked.isNotEmpty() && status != "0") throw PortalException("get_profile", blocked)
     }
 
-    private suspend fun request(
+    private suspend fun <T> request(
         type: String,
         action: String,
         params: List<Pair<String, String>>,
         bearer: String?,
-    ): JsonElement {
+        read: (action: String, body: BufferedSource) -> T,
+    ): T {
         val url = endpoint.load.newBuilder()
             .addQueryParameter("type", type)
             .addQueryParameter("action", action)
@@ -306,7 +330,7 @@ class PortalClient(
         }
 
         val started = System.nanoTime()
-        val (code, body) = try {
+        val answer = try {
             val builder = Request.Builder().url(url.build())
                 .header("User-Agent", template.fill(settings.userAgent))
                 .header("X-User-Agent", template.fill(settings.xUserAgent))
@@ -314,7 +338,7 @@ class PortalClient(
                 .header("Referer", endpoint.referer)
                 .header("Accept", "*/*")
             if (bearer != null) builder.header("Authorization", "Bearer $bearer")
-            execute(builder.build())
+            execute(builder.build()) { body -> read(action, body) }
         } catch (e: IOException) {
             AppLog.e("action=$action network error", e)
             throw PortalException(action, "Network error: ${Redactor.redact(e.message ?: e.javaClass.simpleName)}", e)
@@ -322,20 +346,20 @@ class PortalClient(
             // OkHttp rejects header values with line breaks or non-ASCII characters.
             throw PortalException(action, "A header setting contains a character that cannot be sent", e)
         }
+        val code = answer.code
         AppLog.i("action=$action http=$code ms=${(System.nanoTime() - started) / 1_000_000}")
 
         if (code == 401 || code == 403) throw TokenRejected("HTTP $code")
         if (code !in 200..299) throw PortalException(action, "HTTP $code", http = code)
+        return answer.value()
+    }
 
-        val text = body.trim()
-        if (text.startsWith("Authorization failed", ignoreCase = true) ||
-            text.startsWith("Access denied", ignoreCase = true)
-        ) {
-            throw TokenRejected(text.take(60))
-        }
-
+    /** A whole reply at once, for the small ones. */
+    private fun readJson(action: String, body: BufferedSource): JsonElement {
+        val text = body.readUtf8().removePrefix("\uFEFF").trim()
+        refusal(text)
         val root = try {
-            withContext(Dispatchers.Default) { Json.parseToJsonElement(text) }
+            Json.parseToJsonElement(text)
         } catch (e: Exception) {
             // Only non-JSON bodies are quoted (an HTML error page, a plain message).
             val snippet = if (text.startsWith("{") || text.startsWith("[")) "(truncated JSON)" else text.take(160)
@@ -349,6 +373,41 @@ class PortalClient(
         val error = (js as? JsonObject)?.text("error").orEmpty()
         if (error.startsWith("Authorization failed", ignoreCase = true)) throw TokenRejected(error)
         return js
+    }
+
+    private fun refusal(text: String) {
+        if (text.startsWith("Authorization failed", ignoreCase = true) ||
+            text.startsWith("Access denied", ignoreCase = true)
+        ) {
+            throw TokenRejected(text.take(60))
+        }
+    }
+
+    /** The channel list, one value at a time. */
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun readChannels(action: String, body: BufferedSource): List<WireChannel> {
+        if (body.rangeEquals(0, BOM)) body.skip(BOM.size.toLong())
+        // Anything that is not an object is small: a refusal or an error page.
+        if (!body.peek().readUtf8Line().orEmpty().trimStart().startsWith("{")) {
+            val text = body.readUtf8().trim()
+            refusal(text)
+            AppLog.e("action=$action parse error, length=${text.length} body=${text.take(160)}")
+            throw PortalException(action, "The portal did not return JSON")
+        }
+        val page = try {
+            wire.decodeFromStream<ChannelReply>(body.inputStream()).js
+        } catch (e: SerializationException) {
+            // The exception's message quotes the body, which holds stream addresses.
+            AppLog.e("action=$action parse error (${e.javaClass.simpleName})")
+            throw PortalException(action, "Unexpected response")
+        }
+        if (page?.error?.startsWith("Authorization failed", ignoreCase = true) == true) {
+            throw TokenRejected(page.error)
+        }
+        return page?.data?.filterNotNull() ?: run {
+            AppLog.e("action=$action parse error, no channel list")
+            throw PortalException(action, "Unexpected response")
+        }
     }
 
     private fun unexpected(action: String, js: JsonElement): PortalException {
@@ -367,19 +426,70 @@ class PortalClient(
         return if (value is JsonPrimitive && value !is JsonNull) value.content else ""
     }
 
-    private suspend fun execute(request: Request): Pair<Int, String> = suspendCancellableCoroutine { cont ->
-        val call = http.newCall(request)
-        cont.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+    /** A reply's status and what was read from it. A failure to read counts only for a good status. */
+    private class Answer<T>(val code: Int, private val result: Result<T>?) {
+        fun value(): T = result!!.getOrThrow()
+    }
 
-            override fun onResponse(call: Call, response: Response) {
-                try {
-                    response.use { cont.resume(it.code to it.body.string()) }
-                } catch (e: IOException) {
-                    cont.resumeWithException(e)
+    private suspend fun <T> execute(request: Request, read: (BufferedSource) -> T): Answer<T> =
+        suspendCancellableCoroutine { cont ->
+            val call = http.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val answer = response.use {
+                            val result = if (it.isSuccessful) {
+                                try {
+                                    Result.success(read(it.body.source()))
+                                } catch (e: IOException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Result.failure(e)
+                                }
+                            } else {
+                                null
+                            }
+                            Answer(it.code, result)
+                        }
+                        cont.resume(answer)
+                    } catch (e: IOException) {
+                        cont.resumeWithException(e)
+                    }
                 }
-            }
-        })
+            })
+        }
+
+    @Serializable
+    private class ChannelReply(val js: ChannelPage? = null)
+
+    @Serializable
+    private class ChannelPage(
+        val data: List<WireChannel?>? = null,
+        @Serializable(Loose::class) val error: String = "",
+    )
+
+    @Serializable
+    private class WireChannel(
+        @Serializable(Loose::class) val id: String = "",
+        @Serializable(Loose::class) val number: String = "",
+        @Serializable(Loose::class) val name: String = "",
+        @SerialName("tv_genre_id") @Serializable(Loose::class) val genre: String = "",
+        @Serializable(Loose::class) val cmd: String = "",
+        @Serializable(Loose::class) val logo: String = "",
+    )
+
+    /** Portals send the same field as text on one system and a number on another. */
+    private object Loose : KSerializer<String> {
+        override val descriptor = PrimitiveSerialDescriptor("Loose", PrimitiveKind.STRING)
+
+        override fun deserialize(decoder: Decoder): String {
+            val value = (decoder as JsonDecoder).decodeJsonElement()
+            return if (value is JsonPrimitive && value !is JsonNull) value.content else ""
+        }
+
+        override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
     }
 }

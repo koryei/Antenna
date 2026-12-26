@@ -52,7 +52,14 @@ fun ShelvesScreen(viewModel: AppViewModel, state: AppState, kind: Kind) {
 
 @UnstableApi
 @Composable
-private fun CategoryShelf(viewModel: AppViewModel, state: AppState, kind: Kind, category: Category) {
+internal fun CategoryShelf(
+    viewModel: AppViewModel,
+    state: AppState,
+    kind: Kind,
+    category: Category,
+    /** The home page shows a row under its own name, and focus starts above it. */
+    heading: String? = null,
+) {
     val shelves by viewModel.shelves.collectAsStateWithLifecycle()
     val shelf = shelves[viewModel.shelfKey(kind, category.id)] ?: Shelf()
     var focusedIndex by remember { mutableIntStateOf(0) }
@@ -72,7 +79,9 @@ private fun CategoryShelf(viewModel: AppViewModel, state: AppState, kind: Kind, 
 
     if (shelf.items.isEmpty() && !shelf.hasMore && shelf.error == null) return
 
-    val title = shelf.error?.let { "${category.title} · $it" } ?: category.title
+    val name = heading ?: category.title
+    val title = shelf.error?.let { "$name · $it" } ?: name
+    val row = if (heading == null) "shelf${category.id}" else "home:${kind.api}"
     Shelf(title) { focusedAt ->
         if (shelf.items.isEmpty()) {
             items(7, key = { "placeholder$it" }) { PlaceholderTile(Modifier.height(PosterTileHeight)) }
@@ -86,7 +95,10 @@ private fun CategoryShelf(viewModel: AppViewModel, state: AppState, kind: Kind, 
                     focusedIndex = index
                     focusedAt(index)
                 },
-                modifier = Modifier.restorable("shelf${category.id}:${item.id}", isDefault = category.id == "*" && index == 0),
+                modifier = Modifier.restorable(
+                    "$row:${item.id}",
+                    isDefault = heading == null && category.id == "*" && index == 0,
+                ),
             )
         }
     }

@@ -24,8 +24,8 @@ android {
         // 25 = Fire OS 6, the oldest version supported until the stick's version is confirmed.
         minSdk = 25
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
     }
 
     signingConfigs {

@@ -149,6 +149,14 @@ fun HomeScreen(viewModel: AppViewModel, state: AppState) {
             }
         }
 
+        // One page each, asked for only when the row is on screen, so there is artwork from the start.
+        catalogue.movieCategories.firstOrNull()?.let { category ->
+            item(key = "movies") { CategoryShelf(viewModel, state, Kind.MOVIE, category, heading = "Movies") }
+        }
+        catalogue.seriesCategories.firstOrNull()?.let { category ->
+            item(key = "shows") { CategoryShelf(viewModel, state, Kind.SERIES, category, heading = "Shows") }
+        }
+
         if (catalogue.liveCategories.isNotEmpty()) item(key = "categories") {
             Shelf("Live TV Categories") { focusedAt ->
                 itemsIndexed(catalogue.liveCategories, key = { _, it -> it.id }) { index, category ->

@@ -33,8 +33,10 @@ fun AntennaRoot(viewModel: AppViewModel) {
             if (!state.ready) return@Box
             if (state.playing != null) {
                 BackHandler { viewModel.stopPlayback() }
-                val last = (state.playing as? Playable.Live)?.let { live ->
-                    Rules.lastChannel(recents.map { it.channelId }, live.channel.id, catalogue.channels)
+                val watching = (state.playing as? Playable.Live)?.channel?.id
+                // Searching a long channel list again on every change of the player would be wasted work.
+                val last = remember(watching, recents, catalogue.channels) {
+                    watching?.let { Rules.lastChannel(recents.map { row -> row.channelId }, it, catalogue.channels) }
                 }
                 PlayerScreen(
                     state, catalogue.liveCategories, viewModel.stream.player,
@@ -71,7 +73,7 @@ fun AntennaRoot(viewModel: AppViewModel) {
 private fun Screen(viewModel: AppViewModel, state: AppState, route: Route) {
     when (route) {
         Route.Settings -> SettingsScreen(
-            state.settings, viewModel::saveSettings, viewModel::finishSettings, viewModel::connect,
+            state.settings, viewModel::saveSettings, viewModel::finishSettings, viewModel::reloadChannels,
             updates = viewModel.updateChecks.collectAsStateWithLifecycle().value,
             version = viewModel.version,
             onUpdates = viewModel::setUpdateChecks,

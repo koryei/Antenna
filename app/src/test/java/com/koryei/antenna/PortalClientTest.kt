@@ -81,6 +81,43 @@ class PortalClientTest {
     private fun actions() = seen.map { it.action }
 
     @Test
+    fun channelListTakesNumbersOrTextAndIgnoresEverythingElse() = runBlocking {
+        override = { action, _ ->
+            if (action != "get_all_channels") {
+                null
+            } else {
+                // A byte order mark, unused nested fields, nulls, and an unexpected shape for one field.
+                MockResponse(
+                    body = "\uFEFF" + """{"js":{"total_items":"2","data":[null,
+                    {"id":5,"number":"9","name":"Nine","tv_genre_id":null,"cmd":"c","logo":[],
+                     "cmds":[{"url":"x","priority":0}],"epg":{},"extra":true}]},"text":""}""",
+                )
+            }
+        }
+        val channel = client().channels().single()
+        assertEquals("5", channel.id)
+        assertEquals(9, channel.number)
+        assertEquals("Nine", channel.name)
+        assertEquals("", channel.genreId)
+        assertEquals("", channel.logo)
+    }
+
+    @Test
+    fun expiredTokenOnTheChannelListSignsInAgainOnce() = runBlocking {
+        var refused = false
+        override = { action, _ ->
+            if (action == "get_all_channels" && !refused) {
+                refused = true
+                MockResponse(body = "Authorization failed.")
+            } else {
+                null
+            }
+        }
+        assertEquals(2, client().channels().size)
+        assertEquals(2, seen.count { it.action == "handshake" })
+    }
+
+    @Test
     fun `signs in once and reads genres and channels`() = runBlocking {
         val client = client()
         client.connect()

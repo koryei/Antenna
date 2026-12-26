@@ -39,7 +39,9 @@ class Library(
     private val guideAskedAt = HashMap<String, Long>()
     private val listingAskedAt = HashMap<String, Long>()
 
-    val channels: Flow<List<Channel>> = cache.channels().map { rows -> rows.map { it.toChannel() } }
+    /** Built away from the screen's thread: a provider can list tens of thousands. */
+    val channels: Flow<List<Channel>> =
+        cache.channels().map { rows -> rows.map { it.toChannel() } }.flowOn(Dispatchers.Default)
     val saved: Flow<List<SavedRow>> = list(Lists.SAVED, -1, SavedRow.serializer())
     val recents: Flow<List<RecentRow>> = list(Lists.RECENT, RECENT_LIMIT, RecentRow.serializer())
     val progress: Flow<List<ProgressRow>> = list(Lists.PROGRESS, PROGRESS_LIMIT, ProgressRow.serializer())
@@ -84,12 +86,19 @@ class Library(
         cache.putMeta(MetaRow(OWNER, owner))
     }
 
-    suspend fun refreshLive(portal: PortalClient) {
+    /**
+     * The channel list is by far the largest download, so a copy less than a day old is used as it
+     * is unless [reload] asks for a new one.
+     */
+    suspend fun refreshLive(portal: PortalClient, reload: Boolean = false) {
         refreshCategories(portal, Kind.LIVE)
+        val age = clock() - (cache.meta(CHANNELS_AT)?.toLongOrNull() ?: 0)
+        if (!reload && age in 0 until CHANNELS_FRESH_MS && cache.channelCount() > 0) return
         val channels = portal.channels()
         cache.replaceChannels(
             channels.map { ChannelRow(0, it.id, it.number, it.name, it.genreId, it.cmd, it.logo) },
         )
+        cache.putMeta(MetaRow(CHANNELS_AT, clock().toString()))
         AppLog.i("cached channels=${channels.size}")
     }
 
@@ -195,6 +204,8 @@ class Library(
 
     private companion object {
         const val OWNER = "owner"
+        const val CHANNELS_AT = "channelsAt"
+        const val CHANNELS_FRESH_MS = 24 * 3600_000L
         const val RECENT_LIMIT = 20
         const val PROGRESS_LIMIT = 30
         const val SEARCH_LIMIT = 100

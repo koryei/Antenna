@@ -71,6 +71,12 @@ Releases are read from this repository's GitHub releases. To publish one:
 Only the public release list and the APK are requested, with nothing about you or your portal. The
 download must match the listed size and SHA-256, carry the same signing key and be newer.
 
+## Data and storage
+
+The channel list is downloaded at most once a day; **Reload channels** in Settings fetches it at once.
+Movies and shows are read a page at a time as you browse and are not stored. Pictures are cached up to
+64 MB, and video is never saved. A list of 20,000 channels takes about 11 MB on the stick.
+
 ## Phone setup
 
 Settings → Set up with your phone shows a QR code and a 6-digit PIN. The TV serves a one-page form on

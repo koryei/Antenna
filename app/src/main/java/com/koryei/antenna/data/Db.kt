@@ -156,6 +156,9 @@ abstract class CacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun putMeta(row: MetaRow)
+
+    @Query("SELECT COUNT(*) FROM channels")
+    abstract suspend fun channelCount(): Int
 }
 
 @Database(

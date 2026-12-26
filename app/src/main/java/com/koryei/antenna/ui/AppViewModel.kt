@@ -314,7 +314,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         open(Route.Home)
     }
 
-    fun connect() {
+    /** "Reload channels" in Settings: a new copy of the list, however recent the stored one is. */
+    fun reloadChannels() = connect(reload = true)
+
+    fun connect(reload: Boolean = false) {
         val settings = state.value.settings
         connectJob?.cancel()
         connectedWith = settings
@@ -326,7 +329,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // Separate from playback's: these tries never ask for a link.
             val tries = RetryBudget(SystemClock::elapsedRealtime)
             while (true) {
-                val error = attempt("load") { load(settings) }.exceptionOrNull() ?: break
+                val error = attempt("load") { load(settings, reload) }.exceptionOrNull() ?: break
                 val dropped = error is PortalException && Faults.portal(error) is Fault.Dropped
                 val again = dropped && awaitRetry(tries, network) { note, _ ->
                     _state.update { it.copy(connection = Connection.Connecting(note)) }
@@ -339,14 +342,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun load(settings: PortalSettings) {
+    private suspend fun load(settings: PortalSettings, reload: Boolean) {
         listingJob?.cancel()
         _listings.value = emptyMap()
         val portal = PortalClient(settings, app.http).also { client = it }
         library.adopt("${PortalUrl.normalize(settings.portalUrl)?.load} ${settings.mac}".hashCode().toString())
         portal.connect()
         if (openLastPending) openLast()
-        library.refreshLive(portal)
+        library.refreshLive(portal, reload)
         _state.update { it.copy(connection = Connection.Online) }
         // Live TV works without these, so a portal with no films is not an error.
         for (kind in listOf(Kind.MOVIE, Kind.SERIES)) attempt("categories") {
