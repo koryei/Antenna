@@ -50,9 +50,10 @@ fun TopBar(current: Route, onOpen: (Route) -> Unit) {
             "", { onOpen(Route.Settings) },
             Modifier.align(Alignment.CenterStart).restorable("tab:settings"),
             icon = R.drawable.ic_settings,
-            quiet = true,
         )
-        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        GlassBox(Modifier.align(Alignment.Center), radius = 50.dp) {
+        GlideGroup {
+        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             tabs.forEach { (route, label) ->
                 PillButton(
                     label,
@@ -66,13 +67,14 @@ fun TopBar(current: Route, onOpen: (Route) -> Unit) {
                 )
             }
         }
+        }
+        }
         Text(
             "ANTENNA",
             Modifier.align(Alignment.CenterEnd),
-            color = Accent,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 2.sp,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 4.sp,
         )
     }
 }

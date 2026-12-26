@@ -1,5 +1,6 @@
 package com.koryei.antenna.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -8,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,9 +45,28 @@ fun ShelvesScreen(viewModel: AppViewModel, state: AppState, kind: Kind) {
     val rows = remember(categories) {
         listOf(Category("*", "Recently Added")) + categories.filter { it.id != "*" }
     }
-    RowScrolling {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 320.dp)) {
-            items(rows, key = { it.id }) { category -> CategoryShelf(viewModel, state, kind, category) }
+    val spotlight = rememberSpotlight()
+    val shelves by viewModel.shelves.collectAsStateWithLifecycle()
+    val first = shelves[viewModel.shelfKey(kind, "*")]?.items?.firstOrNull()
+
+    // "All" loaded and came back with nothing: say so rather than show a bare page.
+    val all = shelves[viewModel.shelfKey(kind, "*")]
+    val empty = all != null && !all.loading && !all.hasMore && all.error == null && all.items.isEmpty()
+    // With nothing to feature, the last page's artwork should not stay behind this one.
+    val scenery = LocalScenery.current
+    val bare = spotlight.spot == null && first == null
+    LaunchedEffect(kind, bare) { if (bare) scenery.art = Art(noun) }
+
+    CompositionLocalProvider(LocalSpotlight provides spotlight) {
+        Column(Modifier.fillMaxSize()) {
+            Spotlight(spotlight.spot ?: first?.let { Spot.Video(it) }, state, catalogue.liveCategories)
+            if (empty) {
+                Text("Your portal has no $noun yet.", Modifier.padding(horizontal = SideMargin), color = Muted, fontSize = TitleText)
+            } else RowScrolling {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 2.dp, bottom = 320.dp)) {
+                    items(rows, key = { it.id }) { category -> CategoryShelf(viewModel, state, kind, category) }
+                }
+            }
         }
     }
 }
@@ -80,10 +101,15 @@ internal fun CategoryShelf(
     if (shelf.items.isEmpty() && !shelf.hasMore && shelf.error == null) return
 
     val name = heading ?: category.title
-    val title = shelf.error?.let { "$name · $it" } ?: name
+    // The details of a failure belong in the log, not across the screen.
+    val title = if (shelf.error == null) name else "$name · couldn't load"
     val row = if (heading == null) "shelf${category.id}" else "home:${kind.api}"
     Shelf(title) { focusedAt ->
-        if (shelf.items.isEmpty()) {
+        if (shelf.error != null && shelf.items.isEmpty()) {
+            item(key = "retry") {
+                PillButton("Try again", { viewModel.retryShelf(kind, category.id) }, Modifier.restorable("$row:retry"))
+            }
+        } else if (shelf.items.isEmpty()) {
             items(7, key = { "placeholder$it" }) { PlaceholderTile(Modifier.height(PosterTileHeight)) }
         }
         itemsIndexed(shelf.items, key = { _, it -> it.id }) { index, item ->

@@ -13,6 +13,13 @@ portal, never a real one or a Fire TV Stick.
 - **Search:** channels instantly from the local cache; movies and shows from the portal after 3 letters.
 - **Cache:** categories, channels and guide data in Room, with FTS4 channel search.
 
+## Look
+
+The focused channel or film fills the screen behind the controls, and the bar, buttons, keyboard,
+player panel and dialogs float over it as glass. Nothing is blurred while it is on screen: each piece
+of artwork is painted once into two small pictures, which keeps it cheap on a stick. Over live video
+the glass is a tint only, because blurring video would slow playback.
+
 ## Remote
 
 | Where | Key | Action |

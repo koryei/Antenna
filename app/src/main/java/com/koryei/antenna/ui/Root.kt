@@ -27,8 +27,10 @@ fun AntennaRoot(viewModel: AppViewModel) {
     // Scroll positions and focus are kept per screen, so Back lands where you left.
     val screens = rememberSaveableStateHolder()
     val focus = remember { FocusMemory() }
+    val scenery = remember { Scenery() }
 
     AntennaTheme {
+        CompositionLocalProvider(LocalScenery provides scenery) {
         Box(Modifier.fillMaxSize().background(Backdrop)) {
             if (!state.ready) return@Box
             if (state.playing != null) {
@@ -45,6 +47,7 @@ fun AntennaRoot(viewModel: AppViewModel) {
                     viewModel.stream::cycleAudio, viewModel::playNext, viewModel::viewerPresent,
                 )
             } else {
+                SceneryLayer(scenery, Modifier.fillMaxSize())
                 val route = state.route
                 BackHandler(enabled = state.stack.size > 1) { viewModel.back() }
                 screens.SaveableStateProvider(route.key) {
@@ -64,6 +67,7 @@ fun AntennaRoot(viewModel: AppViewModel) {
                 }
                 UpdateDialog(update, viewModel)
             }
+        }
         }
     }
 }

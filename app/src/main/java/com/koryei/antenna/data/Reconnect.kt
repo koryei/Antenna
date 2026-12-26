@@ -28,6 +28,8 @@ object Faults {
         PlaybackException.ERROR_CODE_TIMEOUT,
     )
 
+    private val PICTURE_AND_SOUND = 3..5
+
     /** A status code from the portal or the stream server. Anything unexpected counts as a refusal. */
     fun http(code: Int): Fault = when {
         code in TOO_MANY -> Fault.Final("Too many connections on this account (HTTP $code)")
@@ -50,8 +52,13 @@ object Faults {
 
     fun player(errorCode: Int, httpStatus: Int?, errorName: String): Fault {
         if (httpStatus != null) return http(httpStatus)
-        val message = "Playback error: $errorName"
-        return if (errorCode in DROPPED_CODES) Fault.Dropped(message) else Fault.Final(message)
+        // Plain words for the viewer; the error's own name goes to the log.
+        return when {
+            errorCode in DROPPED_CODES -> Fault.Dropped("The stream stopped")
+            // The hundreds are the player's groups: 3000 unreadable stream, 4000 decoding, 5000 sound output.
+            errorCode / 1000 in PICTURE_AND_SOUND -> Fault.Final("This stick can't play this video")
+            else -> Fault.Final("This video couldn't be played ($errorName)")
+        }
     }
 }
 

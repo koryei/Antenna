@@ -101,7 +101,7 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 27.dp),
+        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 27.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item { Heading("Settings") }
@@ -134,6 +134,7 @@ fun SettingsScreen(
         item {
             // Coming from the fields lands on Save, not on whatever sits nearest the middle.
             val saveFocus = remember { FocusRequester() }
+            GlideGroup {
             Row(
                 Modifier.padding(top = 8.dp).focusRestorer(saveFocus).focusGroup(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -151,6 +152,7 @@ fun SettingsScreen(
                     PillButton("Connection check", onCheck, Modifier.restorable("check"), quiet = true)
                 }
                 PillButton("Update now", onCheckUpdate, Modifier.restorable("updateNow"), quiet = true)
+            }
             }
         }
         item {

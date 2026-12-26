@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,37 +45,20 @@ fun LiveScreen(viewModel: AppViewModel, state: AppState, categoryId: String) {
         // The category chosen on Home comes first; the rest keep the portal's order.
         all.sortedBy { if (it.first.id == categoryId) 0 else 1 }
     }
-    var focused by remember { mutableStateOf<Channel?>(null) }
+    val spotlight = rememberSpotlight()
+    val first = rows.firstOrNull()?.second?.firstOrNull()
+    LaunchedEffect(first?.id) { if (spotlight.spot == null && first != null) viewModel.showGuide(first.id, 0) }
 
-    Column(Modifier.fillMaxSize()) {
-        ChannelHeader(focused ?: rows.firstOrNull()?.second?.firstOrNull(), catalogue.liveCategories, state)
-        RowScrolling {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 300.dp)) {
-                items(rows, key = { it.first.id }) { (category, channels) ->
-                    ChannelShelf(category.title, "live${category.id}", channels, viewModel, state, onFocused = { focused = it })
+    CompositionLocalProvider(LocalSpotlight provides spotlight) {
+        Column(Modifier.fillMaxSize()) {
+            Spotlight(spotlight.spot ?: first?.let { Spot.Live(it) }, state, catalogue.liveCategories, hint = "Hold OK to add to My List")
+            RowScrolling {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 2.dp, bottom = 300.dp)) {
+                    items(rows, key = { it.first.id }) { (category, channels) ->
+                        ChannelShelf(category.title, "live${category.id}", channels, viewModel, state)
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ChannelHeader(channel: Channel?, categories: List<Category>, state: AppState) {
-    Column(Modifier.padding(horizontal = SideMargin).fillMaxWidth().height(124.dp)) {
-        if (channel == null) return@Column
-        val category = categories.firstOrNull { it.id == channel.genreId }?.title.orEmpty()
-        val (now, next) = state.nowNext
-        Text(channel.name, fontSize = 28.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        MetaLine(listOf("Channel ${channel.number}", category, "Hold OK to add to My List"))
-        if (now != null) {
-            Text(
-                "${clockTime(now.start)}–${clockTime(now.stop)}  ${now.title}",
-                Modifier.padding(top = 6.dp), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            ProgressLine(now.fraction(), Modifier.width(300.dp).padding(vertical = 4.dp))
-        }
-        if (next != null) {
-            Text("Next  ${clockTime(next.start)}  ${next.title}", color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

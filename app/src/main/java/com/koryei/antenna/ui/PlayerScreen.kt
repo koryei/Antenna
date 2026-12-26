@@ -1,12 +1,20 @@
 package com.koryei.antenna.ui
 
 import android.view.LayoutInflater
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -38,6 +44,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,8 +61,8 @@ import kotlinx.coroutines.delay
 private const val SEEK_MS = 10_000L
 private const val LONG_PRESS_MS = 600L
 
-/** The see-through top of the information panel, which captions may sit in. */
-private val PANEL_FADE = 70.dp
+/** How far the information panel floats above the bottom edge. */
+private val PANEL_LIFT = 22.dp
 
 private fun timestamp(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
@@ -251,9 +258,9 @@ fun PlayerScreen(
             },
             update = {
                 // Captions move up out of the way while the panel covers the bottom of the picture.
-                val covered = if (showInfo || state.audioWarning != null) panelHeight else 0
-                it.subtitleView?.translationY = -(covered - PANEL_FADE.value * it.resources.displayMetrics.density)
-                    .coerceAtLeast(0f)
+                val lift = PANEL_LIFT.value * it.resources.displayMetrics.density
+                val covered = if (showInfo || state.audioWarning != null) panelHeight + lift else 0f
+                it.subtitleView?.translationY = -covered
             },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
@@ -265,7 +272,7 @@ fun PlayerScreen(
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 27.dp)
-                    .background(Color(0xE6000000), RoundedCornerShape(50))
+                    .glass(50.dp, overVideo = true)
                     .padding(horizontal = 22.dp, vertical = 10.dp),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -277,30 +284,35 @@ fun PlayerScreen(
             (if (state.audio.available) "     Hold ≡  ${state.audio.label}" else "")
 
         if (upNext != null) {
-            Column(Modifier.align(Alignment.Center).padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (asking) "Still watching?" else "Next episode in ${upNext.seconds}", color = Muted, fontSize = 16.sp)
-                Text(upNext.name, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+            Card {
+                Text(if (asking) "Still watching?" else "Next episode in ${upNext.seconds}", color = Muted, fontSize = TitleText)
+                Text(upNext.name, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 10.dp))
                 Text(if (asking) "Press OK to play it, or Back to stop" else "OK to play now, Back to stop", color = Muted)
             }
         }
         if (status is PlayerStatus.Reconnecting) {
-            Text(status.message, Modifier.align(Alignment.Center).padding(48.dp), fontSize = 22.sp)
+            Card { Text(status.message, fontSize = 22.sp, textAlign = TextAlign.Center) }
         }
         if (status is PlayerStatus.Failed) {
-            Column(Modifier.align(Alignment.Center).padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(status.message, fontSize = 22.sp)
+            Card {
+                Text(status.message, fontSize = 22.sp, textAlign = TextAlign.Center)
                 Text("Press OK to try again, or Back to leave", color = Muted, modifier = Modifier.padding(top = 12.dp))
             }
         }
 
-        if ((showInfo || state.audioWarning != null) && upNext == null) {
+        AnimatedVisibility(
+            visible = (showInfo || state.audioWarning != null) && upNext == null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn() + slideInVertically(spring(dampingRatio = 0.8f, stiffness = 500f)) { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 3 },
+        ) {
             Column(
                 Modifier
-                    .align(Alignment.BottomStart)
+                    .padding(start = 32.dp, end = 32.dp, bottom = PANEL_LIFT)
                     .fillMaxWidth()
                     .onSizeChanged { panelHeight = it.height }
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000), Color(0xF2000000))))
-                    .padding(start = SideMargin, end = SideMargin, top = PANEL_FADE, bottom = 27.dp),
+                    .glass(24.dp, overVideo = true)
+                    .padding(horizontal = 26.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (live != null) {
@@ -334,4 +346,14 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+/** Something the viewer needs to read, on a pane in the middle of the picture. */
+@Composable
+private fun BoxScope.Card(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.align(Alignment.Center).padding(48.dp).glass(28.dp, overVideo = true).padding(horizontal = 36.dp, vertical = 26.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = content,
+    )
 }

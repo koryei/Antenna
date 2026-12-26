@@ -438,6 +438,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun shelfKey(kind: Kind, categoryId: String) = "${kind.api}:$categoryId"
 
+    fun retryShelf(kind: Kind, categoryId: String) {
+        val key = shelfKey(kind, categoryId)
+        _shelves.update { shelves ->
+            val shelf = shelves[key] ?: return@update shelves
+            shelves + (key to shelf.copy(hasMore = true, error = null))
+        }
+        loadShelf(kind, categoryId)
+    }
+
     /** Loads the next page of a category, if there is one and nothing is already loading it. */
     fun loadShelf(kind: Kind, categoryId: String) {
         val portal = client ?: return

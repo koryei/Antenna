@@ -1,13 +1,11 @@
 package com.koryei.antenna.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,12 +14,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,13 +40,10 @@ fun DetailsScreen(viewModel: AppViewModel, title: Title) {
     val series by viewModel.series.collectAsStateWithLifecycle()
     val isSaved = saved.any { it.key == savedKey(title.kind, title.id) }
 
-    Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Backdrop, tint(title.name, 0.16f))))) {
-        PosterArt(title.name, title.poster, Modifier.align(Alignment.CenterEnd).width(340.dp).fillMaxHeight())
-        Box(
-            Modifier.align(Alignment.CenterEnd).width(342.dp).fillMaxHeight()
-                .background(Brush.horizontalGradient(0f to tint(title.name, 0.14f), 0.55f to Color.Transparent)),
-        )
+    val scenery = LocalScenery.current
+    LaunchedEffect(title.id) { scenery.art = Art(title.name, title.poster) }
 
+    Box(Modifier.fillMaxSize()) {
         Column(
             Modifier.padding(start = SideMargin, top = 36.dp).width(540.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -59,6 +53,7 @@ fun DetailsScreen(viewModel: AppViewModel, title: Title) {
             Text(title.description, fontSize = 13.sp, lineHeight = 19.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
 
             val movie = title.kind == Kind.MOVIE && title.episodeNumbers.isEmpty()
+            GlideGroup {
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (movie) {
                     val at = progress.firstOrNull { it.key == videoKey(title) }
@@ -87,14 +82,16 @@ fun DetailsScreen(viewModel: AppViewModel, title: Title) {
                     icon = if (isSaved) R.drawable.ic_check else R.drawable.ic_add,
                 )
             }
+            }
 
             if (!movie) {
                 val seasons = series.seasons
                 when {
-                    series.error != null -> Text(series.error.orEmpty(), color = Accent, fontSize = 13.sp)
+                    series.error != null -> Text("Couldn't load the episodes. Go back and open this again.", color = Accent, fontSize = 13.sp)
                     seasons == null -> Text("Loading episodes…", color = Muted, fontSize = 13.sp)
                     seasons.isEmpty() -> Text("No episodes listed.", color = Muted, fontSize = 13.sp)
                     else -> {
+                        GlideGroup {
                         LazyRow(
                             Modifier.fillMaxWidth().focusRestorer().focusGroup(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -103,6 +100,7 @@ fun DetailsScreen(viewModel: AppViewModel, title: Title) {
                             itemsIndexed(seasons, key = { _, it -> it.id }) { index, season ->
                                 PillButton(season.name, { viewModel.selectSeason(index) }, Modifier.restorable("season:${season.id}"), selected = index == series.selected, quiet = true)
                             }
+                        }
                         }
                         val season = seasons.getOrNull(series.selected)
                         LazyColumn(
@@ -116,7 +114,7 @@ fun DetailsScreen(viewModel: AppViewModel, title: Title) {
                                 FocusSurface(
                                     onClick = { season?.let { viewModel.playEpisode(title, it, episode) } },
                                     modifier = Modifier.fillMaxWidth().restorable("episode:${episode.id}"),
-                                    container = Color(0x33000000),
+                                    container = Panel,
                                 ) {
                                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(episode.name, Modifier.weight(1f), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

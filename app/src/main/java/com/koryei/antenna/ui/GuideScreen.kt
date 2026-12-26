@@ -1,5 +1,7 @@
 package com.koryei.antenna.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -107,8 +110,13 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
     val from = Guide.window(shownFrom, at, now)
     SideEffect { shownFrom = from }
 
+    val scenery = LocalScenery.current
+    // The channel's colour only: a logo here would sit across the grid.
+    LaunchedEffect(channel?.id) { if (channel != null) scenery.art = Art(channel.name, isLogo = true) }
+
     Column(Modifier.fillMaxSize()) {
         ProgrammeHeader(channel, channel?.let { listings[it.id] }.orEmpty(), at)
+        GlideGroup {
         LazyRow(
             contentPadding = PaddingValues(horizontal = SideMargin, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -125,6 +133,7 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                     selected = filter == id, quiet = true,
                 )
             }
+        }
         }
         if (channel == null) {
             Text("No channels here.", Modifier.padding(horizontal = SideMargin, vertical = 20.dp), color = Muted)
@@ -143,10 +152,24 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
             // Only what is on screen is asked for, and only once the selection rests.
             LaunchedEffect(visibleIds, from, state.connection) { viewModel.loadListings(visibleIds, from, from + Guide.SPAN) }
 
-            var focused by remember { mutableStateOf(false) }
             var pressed by remember { mutableStateOf<Key?>(null) }
             fun move(by: Int) {
                 selected = channels[(index + by).coerceIn(0, channels.lastIndex)].id
+            }
+
+            var focused by remember { mutableStateOf(false) }
+            // Drawn beneath the cells, so it can travel from one to the next.
+            val chosenSlot = Guide.slots(listings[channel.id].orEmpty(), from, from + Guide.SPAN)
+                .firstOrNull { at >= it.start && at < it.stop }
+            if (chosenSlot != null) {
+                val motion = spring(dampingRatio = 0.8f, stiffness = 700f, visibilityThreshold = 0.5.dp)
+                val x by animateDpAsState(NAMES + timeline * ((chosenSlot.start - from).toFloat() / Guide.SPAN), motion, label = "x")
+                val y by animateDpAsState(24.dp + ROW * (index - first), motion, label = "y")
+                val w by animateDpAsState(timeline * ((chosenSlot.stop - chosenSlot.start).toFloat() / Guide.SPAN), motion, label = "width")
+                Box(
+                    Modifier.offset(x, y).size(w, ROW).padding(1.dp)
+                        .background(if (focused) Color.White else Translucent, RoundedCornerShape(10.dp)),
+                )
             }
 
             Column(
@@ -225,12 +248,11 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                                         .padding(1.dp)
                                         .background(
                                             when {
-                                                chosen && focused -> Color.White
-                                                chosen -> Translucent
+                                                chosen -> Color.Transparent
                                                 slot.programme != null && now >= slot.start && now < slot.stop -> PanelFocused
                                                 else -> Panel
                                             },
-                                            RoundedCornerShape(6.dp),
+                                            RoundedCornerShape(10.dp),
                                         ),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {

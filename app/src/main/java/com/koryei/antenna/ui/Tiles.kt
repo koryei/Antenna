@@ -1,6 +1,13 @@
 package com.koryei.antenna.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +34,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-val ChannelTileHeight = 92.dp
-val PosterTileHeight = 162.dp
-private val PosterTileWidth = 108.dp
+val ChannelTileWidth = 184.dp
+val ChannelTileHeight = 104.dp
+val PosterTileHeight = 174.dp
+private val PosterTileWidth = 116.dp
 
 /** Epoch seconds as a clock time in the device's timezone. */
 fun clockTime(epochSeconds: Long): String =
@@ -47,49 +55,30 @@ fun duration(minutes: Int): String = when {
 fun Title.meta(): List<String> =
     listOf(year, genres, duration(minutes), if (rating.isEmpty()) "" else "★ $rating")
 
-/** A channel: its logo, widening to show what is on. */
+/** A channel: its logo. */
 @Composable
 fun ChannelTile(
     channel: Channel,
-    guide: Pair<Programme?, Programme?>,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onFocused: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ExpandingTile(
-        width = 164.dp,
-        expandedWidth = 340.dp,
+    val spotlight = LocalSpotlight.current
+    ArtCard(
+        width = ChannelTileWidth,
         height = ChannelTileHeight,
         onClick = onClick,
         onLongClick = onLongClick,
-        onFocused = onFocused,
+        onFocused = {
+            spotlight?.spot = Spot.Live(channel)
+            onFocused()
+        },
         modifier = modifier,
-    ) { focused ->
-        Row(Modifier.fillMaxSize()) {
-            LogoArt(channel.name, channel.logo, Modifier.width(if (focused) 140.dp else 164.dp).fillMaxHeight())
-            if (focused) {
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(channel.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val (now, next) = guide
-                    if (now != null) {
-                        Text(now.title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        ProgressLine(now.fraction(), Modifier.fillMaxWidth().padding(vertical = 3.dp))
-                    }
-                    if (next != null) {
-                        Text("${clockTime(next.start)}  ${next.title}", color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (now == null && next == null) Text("Channel ${channel.number}", color = Muted, fontSize = 12.sp)
-                }
-            }
-        }
-    }
+    ) { LogoArt(channel.name, channel.logo, Modifier.fillMaxSize()) }
 }
 
-/** A movie or show: its poster, widening to show what it is. */
+/** A movie or show: its poster. */
 @Composable
 fun TitleTile(
     title: Title,
@@ -100,52 +89,44 @@ fun TitleTile(
     caption: String = "",
     onFocused: () -> Unit = {},
 ) {
-    ExpandingTile(
+    val spotlight = LocalSpotlight.current
+    ArtCard(
         width = PosterTileWidth,
-        expandedWidth = 372.dp,
         height = PosterTileHeight,
         onClick = onClick,
         onLongClick = onLongClick,
-        onFocused = onFocused,
+        onFocused = {
+            spotlight?.spot = Spot.Video(title, caption, progress)
+            onFocused()
+        },
         modifier = modifier,
-    ) { focused ->
-        Row(Modifier.fillMaxSize()) {
-            PosterArt(title.name, title.poster, Modifier.width(PosterTileWidth).fillMaxHeight())
-            if (focused) {
-                Column(Modifier.weight(1f).fillMaxHeight().padding(12.dp)) {
-                    Text(title.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (caption.isNotEmpty()) Text(caption, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    MetaLine(title.meta(), Modifier.padding(top = 3.dp))
-                    Text(
-                        title.description,
-                        Modifier.padding(top = 6.dp),
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        maxLines = if (caption.isEmpty()) 5 else 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+    ) {
+        PosterArt(title.name, title.poster, Modifier.fillMaxSize())
         if (progress != null) {
-            ProgressLine(progress, Modifier.align(Alignment.BottomStart).width(PosterTileWidth).padding(6.dp))
+            ProgressLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp))
         }
     }
 }
 
 @Composable
 fun CategoryTile(name: String, onClick: () -> Unit, modifier: Modifier = Modifier, onFocused: () -> Unit = {}) {
-    ExpandingTile(width = 150.dp, expandedWidth = 150.dp, height = 66.dp, onClick = onClick, onFocused = onFocused, modifier = modifier) {
+    ArtCard(width = 160.dp, height = 72.dp, onClick = onClick, onFocused = onFocused, modifier = modifier) {
         Box(Modifier.fillMaxSize().background(tintBrush(name)), contentAlignment = Alignment.Center) {
-            Text(name, Modifier.padding(8.dp), fontSize = 14.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, Modifier.padding(8.dp), fontSize = BodyText, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** Stands where a tile will be. It can take focus so the D-pad never skips a row that is loading. */
+/** Stands where a tile will be, breathing while it waits. It takes focus so the D-pad never skips a loading row. */
 @Composable
 fun PlaceholderTile(modifier: Modifier = Modifier) {
-    FocusSurface(onClick = {}, container = Panel, modifier = modifier) {
-        Box(Modifier.width(PosterTileWidth).fillMaxHeight().background(Color(0xFF1C1C20)))
+    val pulse by rememberInfiniteTransition(label = "waiting").animateFloat(
+        initialValue = 0.04f,
+        targetValue = 0.14f,
+        animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+        label = "pulse",
+    )
+    FocusSurface(onClick = {}, container = Color.Transparent, modifier = modifier) {
+        Box(Modifier.width(PosterTileWidth).fillMaxHeight().drawBehind { drawRect(Color.White, alpha = pulse) })
     }
 }
