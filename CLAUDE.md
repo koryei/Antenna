@@ -29,7 +29,7 @@ computer: they say nothing about speed, video or a real television.
   plain captions-and-audio card (hold OK in the player), which the Doop design still needs to cover.
 - `fix/review-findings-2`, on top of it, fixes the rest of the review. In the Guide, Back now goes to the
   categories and a held Up or Down pages; no hint on screen says so, which the Doop design should.
-- To be decided by the owner: the repository's licence (none yet), and a release signing key. Until there
-  is a key, release builds are signed with the build machine's debug key and must not be published.
+- Licence: MIT. Release builds are signed with the owner's own key, kept outside git
+  (`keystore.properties`, ignored); a build without it falls back to the debug key and must not be published.
 - Then: `DESIGN.md`, and a short opening animation with sound built from the mark. It must be skippable,
   never delay loading, and not replay when the app is resumed.
