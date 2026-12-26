@@ -3,6 +3,7 @@ package com.koryei.antenna.player
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -60,6 +61,10 @@ sealed interface PlayerStatus {
 
 private const val PICTURE_TIMEOUT_MS = 8_000L
 
+/** Falling off the back of a live stream is rejoined by itself this often in [REJOIN_WINDOW_MS]. */
+private const val REJOINS = 3
+private const val REJOIN_WINDOW_MS = 60_000L
+
 /** Buffering this long without a byte arriving counts as a dropped connection. */
 private const val STALL_MS = 20_000L
 private const val STALL_CHECK_MS = 5_000L
@@ -91,6 +96,8 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
     private var sawPicture = false
     private var lastMark = -1L
     private var quietMs = 0L
+    private var rejoins = 0
+    private var firstRejoinAt = 0L
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
@@ -207,6 +214,7 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
         portalLanguage = language
         currentUrl = url
         startMs = fromMs
+        rejoins = 0
         splitFrames(false)
         val path = url.substringBefore('?').lowercase()
         triedHls = path.endsWith(".m3u8") || url.contains("extension=m3u8", ignoreCase = true)
@@ -304,8 +312,13 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
     private fun handle(error: PlaybackException) {
         val url = currentUrl ?: return
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
-            player.seekToDefaultPosition()
-            player.prepare()
+            // A playlist that has stopped moving would otherwise be rejoined for ever.
+            if (mayRejoin()) {
+                player.seekToDefaultPosition()
+                player.prepare()
+            } else {
+                onStatus(PlayerStatus.Failed(Fault.Dropped("The stream stopped moving")))
+            }
             return
         }
         // Some portals serve HLS from a URL with no .m3u8 in it. Same link, no new create_link.
@@ -323,6 +336,15 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
         val detail = error.errorCodeName + (http?.let { " (HTTP ${it.responseCode})" } ?: "")
         AppLog.e("playback error $detail", error)
         onStatus(PlayerStatus.Failed(Faults.player(error.errorCode, http?.responseCode, detail)))
+    }
+
+    private fun mayRejoin(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (rejoins == 0 || now - firstRejoinAt > REJOIN_WINDOW_MS) {
+            rejoins = 0
+            firstRejoinAt = now
+        }
+        return ++rejoins <= REJOINS
     }
 
     private fun report(tracks: Tracks) {

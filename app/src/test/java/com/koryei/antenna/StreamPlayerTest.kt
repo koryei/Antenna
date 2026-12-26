@@ -1,11 +1,14 @@
 package com.koryei.antenna
 
-import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.util.UnstableApi
+import com.koryei.antenna.data.Fault
+import com.koryei.antenna.player.PlayerStatus
 import com.koryei.antenna.player.StreamPlayer
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,6 +24,21 @@ class StreamPlayerTest {
 
     @After
     fun tearDown() = stream.release()
+
+    @Test
+    fun aLiveStreamThatKeepsFallingBehindIsGivenUpInTheEnd() {
+        val reported = mutableListOf<PlayerStatus>()
+        stream.onStatus = { reported.add(it) }
+        stream.play("http://127.0.0.1:1/live.m3u8", "test", "en")
+        val behind = PlaybackException("behind", null, PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW)
+        val handle = StreamPlayer::class.java.getDeclaredMethod("handle", PlaybackException::class.java)
+        handle.isAccessible = true
+
+        repeat(3) { handle.invoke(stream, behind) }
+        assertTrue(reported.none { it is PlayerStatus.Failed })
+        handle.invoke(stream, behind)
+        assertTrue((reported.last() as PlayerStatus.Failed).fault is Fault.Dropped)
+    }
 
     @Test
     fun anHlsStreamResumesWhereItWasLeftAndALiveOneDoesNotAskForAPosition() {
