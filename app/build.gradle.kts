@@ -56,6 +56,28 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // `-Pscreens` takes pictures of every screen, on this computer and with invented content, instead
+    // of running the ordinary tests. They are written to app/build/screens.
+    val screens = providers.gradleProperty("screens").isPresent
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                if (screens) {
+                    test.filter.includeTestsMatching("com.koryei.antenna.screens.*")
+                    test.systemProperty("antenna.screens", layout.buildDirectory.dir("screens").get().asFile.path)
+                    test.outputs.upToDateWhen { false }
+                    test.maxHeapSize = "900m"
+                    test.maxParallelForks = 2
+                    // The app keeps things for the life of its process, so each walk through it gets its own.
+                    test.setForkEvery(1)
+                } else {
+                    test.exclude("com/koryei/antenna/screens/**")
+                }
+            }
+        }
+    }
 }
 
 // The database's shape at every version, kept in git so upgrades can be tested.
@@ -92,4 +114,7 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test)
+    testImplementation(libs.roborazzi)
 }

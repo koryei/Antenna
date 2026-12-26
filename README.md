@@ -43,6 +43,15 @@ The APK is `app/build/outputs/apk/release/app-release.apk`. To sign with a stabl
 `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the project
 root; both it and the keystore are ignored by git. Without it the machine's debug key is used.
 
+## Pictures of the screens
+
+    ./gradlew testDebugUnitTest -Pscreens
+
+This opens the app on your computer, with no television or emulator, presses the remote's buttons and
+saves a picture of every screen in `app/build/screens`. It talks to a pretend portal on the same
+computer, whose channels, films and artwork are all invented. The pictures show layout, type and
+colour; they cannot show speed, video or how a real television looks.
+
 ## Install
 
     adb connect <stick-ip>:5555
