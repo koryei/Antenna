@@ -10,6 +10,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -30,21 +31,33 @@ private data class Asset(
 object Releases {
     const val LATEST = "https://api.github.com/repos/koryei/Antenna/releases/latest"
     private const val MAX_BYTES = 100L * 1024 * 1024
+    private val SHA256 = Regex("[0-9a-f]{64}")
     private val json = Json { ignoreUnknownKeys = true }
 
     fun parse(text: String): Release? {
         val listing = runCatching { json.decodeFromString(Listing.serializer(), text) }.getOrNull() ?: return null
-        val apk = listing.assets.firstOrNull { it.name.endsWith(".apk") && it.browser_download_url.startsWith("https://") }
+        val apk = listing.assets.firstOrNull { it.name.endsWith(".apk") && onGitHub(it.browser_download_url) }
             ?: return null
         if (apk.size !in 1..MAX_BYTES) return null
+        // A download that cannot be checked is not offered.
+        val sha256 = apk.digest.orEmpty().substringAfter("sha256:", "").lowercase()
+        if (!SHA256.matches(sha256)) return null
         return Release(
             version = listing.tag_name.removePrefix("v"),
             notes = listing.body.orEmpty().trim(),
             apkUrl = apk.browser_download_url,
             size = apk.size,
-            sha256 = apk.digest.orEmpty().substringAfter("sha256:", "").lowercase(),
+            sha256 = sha256,
         )
     }
+
+    private fun onGitHub(address: String): Boolean {
+        val url = address.toHttpUrlOrNull() ?: return false
+        return url.isHttps && url.host == "github.com"
+    }
+
+    /** GitHub redirects downloads to another of its hosts. A redirect to plain HTTP is not followed. */
+    private fun OkHttpClient.httpsOnly() = newBuilder().followSslRedirects(false).build()
 
     /** Compares dotted numbers, so 0.10 is newer than 0.9. Anything else is never newer. */
     fun isNewer(candidate: String, installed: String): Boolean {
@@ -65,7 +78,7 @@ object Releases {
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "Antenna")
             .build()
-        http.newCall(request).execute().use { response ->
+        http.httpsOnly().newCall(request).execute().use { response ->
             AppLog.i("update check: HTTP ${response.code}")
             if (response.code == 404) return@use null
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -78,7 +91,7 @@ object Releases {
         withContext(Dispatchers.IO) {
             var complete = false
             try {
-                http.newCall(Request.Builder().url(release.apkUrl).header("User-Agent", "Antenna").build())
+                http.httpsOnly().newCall(Request.Builder().url(release.apkUrl).header("User-Agent", "Antenna").build())
                     .execute().use { response ->
                         if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                         val digest = MessageDigest.getInstance("SHA-256")
@@ -99,7 +112,7 @@ object Releases {
                         }
                         if (total != release.size) throw IOException("incomplete")
                         val found = digest.digest().joinToString("") { "%02x".format(it) }
-                        if (release.sha256.isNotEmpty() && found != release.sha256) throw IOException("damaged")
+                        if (found != release.sha256) throw IOException("damaged")
                         complete = true
                     }
             } finally {

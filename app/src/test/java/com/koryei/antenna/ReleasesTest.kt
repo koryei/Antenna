@@ -4,6 +4,8 @@ import com.koryei.antenna.update.Release
 import com.koryei.antenna.update.Releases
 import java.io.File
 import java.security.MessageDigest
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,19 +20,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReleasesTest {
-    private fun listing(url: String = "https://github.com/a/b/antenna.apk") = """
+    private val digest = "ab".repeat(32)
+
+    private fun listing(url: String = "https://github.com/a/b/antenna.apk", hash: String = "sha256:${digest.uppercase()}") = """
         {"tag_name":"v0.4.0","body":"Fixes\n","draft":false,"assets":[
           {"name":"notes.txt","browser_download_url":"https://github.com/a/b/notes.txt","size":3},
-          {"name":"antenna.apk","browser_download_url":"$url","size":5,"digest":"sha256:ABCDEF"}]}
+          {"name":"antenna.apk","browser_download_url":"$url","size":5,"digest":"$hash"}]}
     """
 
     @Test
     fun readsTheApkFromARelease() {
         assertEquals(
-            Release("0.4.0", "Fixes", "https://github.com/a/b/antenna.apk", 5, "abcdef"),
+            Release("0.4.0", "Fixes", "https://github.com/a/b/antenna.apk", 5, digest),
             Releases.parse(listing()),
         )
         assertNull(Releases.parse(listing("http://github.com/a/b/antenna.apk")))
+        assertNull(Releases.parse(listing("https://github.com.example.invalid/antenna.apk")))
+        // Without a whole SHA-256 there is nothing to check the download against.
+        assertNull(Releases.parse(listing(hash = "")))
+        assertNull(Releases.parse(listing(hash = "sha256:abcdef")))
         assertNull(Releases.parse("""{"tag_name":"v1","assets":[]}"""))
         assertNull(Releases.parse("<html>rate limited</html>"))
     }
@@ -53,6 +61,19 @@ class ReleasesTest {
     ).build()
 
     @Test
+    fun aRedirectToAnotherProtocolIsNotFollowed() {
+        // Plain HTTP to HTTPS here; the same switch refuses the way down, which matters.
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().code(302).addHeader("Location", "https://example.invalid/a.apk").build())
+            val release = Release("1", "", server.url("/a.apk").toString(), 1, digest)
+            val http = OkHttpClient.Builder().followSslRedirects(true).build()
+            val error = runCatching { runBlocking { Releases.download(http, release, File.createTempFile("update", ".apk")) {} } }
+            assertEquals("HTTP 302", error.exceptionOrNull()?.message)
+        }
+    }
+
+    @Test
     fun aDownloadIsKeptOnlyIfItIsWhatWasListed() = runBlocking {
         val bytes = "the new app".encodeToByteArray()
         val hash = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
@@ -62,7 +83,7 @@ class ReleasesTest {
         Releases.download(serving(bytes), release, file) {}
         assertEquals("the new app", file.readText())
 
-        for (wrong in listOf(release.copy(sha256 = "00"), release.copy(size = 3), release.copy(size = 99))) {
+        for (wrong in listOf(release.copy(sha256 = digest), release.copy(size = 3), release.copy(size = 99))) {
             assertTrue(runCatching { Releases.download(serving(bytes), wrong, file) {} }.isFailure)
             assertFalse(file.exists())
         }
