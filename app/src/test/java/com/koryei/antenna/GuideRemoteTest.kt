@@ -1,5 +1,7 @@
 package com.koryei.antenna
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.media3.common.util.UnstableApi
 import com.koryei.antenna.log.AppLog
@@ -40,8 +42,11 @@ class GuideRemoteTest {
 
     private fun saved() = runBlocking { stage.app.library.saved.first().size }
 
+    private fun savedChannel() = runBlocking { stage.app.library.saved.first { it.isNotEmpty() }.single().itemId.toInt() }
+
+    // One walk through the app: it keeps things for the life of its process, so a second would inherit them.
     @Test
-    fun holdingOkOnAChannelAddsItToMyListAndTakesItOutAgain() {
+    fun theGuideIsWorkedWithArrowsOkAndBackAlone() {
         stage.signIn(lived = false)
         stage.open()
         stage.choose("Guide")
@@ -49,8 +54,21 @@ class GuideRemoteTest {
         stage.press(Stage.DOWN, Stage.DOWN)
         assertEquals(0, saved())
 
+        // Holding OK is My List.
         stage.hold(Stage.OK)
         assertEquals(1, saved())
+        stage.hold(Stage.OK)
+        assertEquals(0, saved())
+
+        // A channel at a time, twelve repeats would stop at the 14th of the 16. The last one is a whole screen.
+        stage.holdDown(Stage.DOWN, repeats = 12)
+        stage.hold(Stage.OK)
+        assertEquals(16, savedChannel())
+
+        // Back goes up to the categories, and Down returns to the same channel.
+        stage.press(Stage.BACK)
+        rule.onNode(hasText("All") and isFocused()).assertExists()
+        stage.press(Stage.DOWN)
         stage.hold(Stage.OK)
         assertEquals(0, saved())
     }

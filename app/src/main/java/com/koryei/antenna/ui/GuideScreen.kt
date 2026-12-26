@@ -1,5 +1,6 @@
 package com.koryei.antenna.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,10 +33,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -62,11 +68,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val ALL = "*"
 // Not a category ID any portal would send, so the two cannot collide.
 private const val MY_LIST = ":my-list"
 private const val LONG_PRESS_MS = 600L
+/** A held Up or Down moves a channel per repeat, then, after half a second of that, a screen at a time. */
+private const val REPEATS_BEFORE_PAGING = 10
+private const val REPEATS_PER_PAGE = 3
 private val ROW = 42.dp
 private val NAMES = 208.dp
 
@@ -125,21 +135,36 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
 
     Column(Modifier.fillMaxSize()) {
         ProgrammeHeader(channel, channel?.let { listings[it.id] }.orEmpty(), at)
+        val filters = buildList {
+            add(ALL to "All")
+            if (favourites.isNotEmpty()) add(MY_LIST to "My List")
+            catalogue.liveCategories.forEach { add(it.id to it.title) }
+        }
+        val filterRow = rememberLazyListState()
+        val chosenFilter = remember { FocusRequester() }
+        val scope = rememberCoroutineScope()
+        var gridFocused by remember { mutableStateOf(false) }
+        // Back from the grid goes up to the categories, however far down the list it is.
+        BackHandler(enabled = gridFocused) {
+            scope.launch {
+                filterRow.scrollToItem(filters.indexOfFirst { it.first == filter }.coerceAtLeast(0))
+                withFrameNanos {}
+                runCatching { chosenFilter.requestFocus() }
+            }
+        }
         GlideGroup {
         LazyRow(
+            state = filterRow,
             // The first filter's word lines up with the text above, not its pill.
             contentPadding = PaddingValues(start = SideMargin - 17.dp, end = SideMargin, top = 2.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            val filters = buildList {
-                add(ALL to "All")
-                if (favourites.isNotEmpty()) add(MY_LIST to "My List")
-                catalogue.liveCategories.forEach { add(it.id to it.title) }
-            }
             items(filters, key = { it.first }) { (id, label) ->
                 PillButton(
                     label, { filter = id },
-                    Modifier.restorable("guide:filter:$id"),
+                    Modifier
+                        .then(if (filter == id) Modifier.focusRequester(chosenFilter) else Modifier)
+                        .restorable("guide:filter:$id"),
                     selected = filter == id, quiet = true,
                 )
             }
@@ -167,7 +192,6 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                 selected = channels[(index + by).coerceIn(0, channels.lastIndex)].id
             }
 
-            var focused by remember { mutableStateOf(false) }
             // Drawn beneath the cells, so it can travel from one to the next.
             val chosenSlot = Guide.slots(listings[channel.id].orEmpty(), from, from + Guide.SPAN)
                 .firstOrNull { at >= it.start && at < it.stop }
@@ -178,7 +202,7 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                 val w by animateDpAsState(timeline * ((chosenSlot.stop - chosenSlot.start).toFloat() / Guide.SPAN), motion, label = "width")
                 Box(
                     Modifier.offset(x, y).size(w, ROW).padding(1.5.dp)
-                        .background(if (focused) Color.White else Translucent, RoundedCornerShape(9.dp)),
+                        .background(if (gridFocused) Color.White else Translucent, RoundedCornerShape(9.dp)),
                 )
             }
 
@@ -186,7 +210,7 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                 Modifier
                     .fillMaxSize()
                     .restorable("guide:grid", isDefault = true)
-                    .onFocusChanged { focused = it.isFocused }
+                    .onFocusChanged { gridFocused = it.isFocused }
                     .onKeyEvent { event ->
                         val down = event.type == KeyEventType.KeyDown
                         val listing = listings[channel.id].orEmpty()
@@ -201,16 +225,23 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                             }
                             return true
                         }
+                        val repeats = event.nativeKeyEvent.repeatCount
+                        val stride = when {
+                            repeats < REPEATS_BEFORE_PAGING -> 1
+                            repeats % REPEATS_PER_PAGE == 0 -> rows
+                            else -> 0
+                        }
                         when (event.key) {
                             Key.DirectionUp -> when {
-                                index == 0 -> false // On up to the categories.
+                                // On up to the categories, but only by a fresh press: a held one stops at the top.
+                                index == 0 && repeats == 0 -> false
                                 else -> {
-                                    if (down) move(-1)
+                                    if (down) move(-stride)
                                     true
                                 }
                             }
                             Key.DirectionDown -> {
-                                if (down) move(1)
+                                if (down) move(stride)
                                 true
                             }
                             Key.MediaRewind, Key.ChannelUp -> {
@@ -274,7 +305,7 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                         ChannelName(row, row.id == channel.id, row.id in favourites)
                         Box(Modifier.width(timeline).fillMaxHeight()) {
                             // The present moment, beneath the names so it never crosses one out.
-                            val lit = focused && row.id == channel.id && at == now
+                            val lit = gridFocused && row.id == channel.id && at == now
                             if (!lit && now >= from && now < from + Guide.SPAN) {
                                 Box(
                                     Modifier
@@ -307,7 +338,7 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                                             slot.programme?.title ?: "No information",
                                             Modifier.padding(horizontal = 10.dp),
                                             color = when {
-                                                chosen && focused -> Color.Black
+                                                chosen && gridFocused -> Color.Black
                                                 slot.programme == null -> Muted
                                                 else -> Color.White
                                             },

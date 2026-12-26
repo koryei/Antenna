@@ -176,6 +176,20 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
         settle()
     }
 
+    /** A button held down for [repeats] repeats, far enough apart for the screen to follow. */
+    fun holdDown(key: Int, repeats: Int) {
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, repeat: Int) = rule.runOnUiThread {
+            checkNotNull(activity).window.decorView.dispatchKeyEvent(KeyEvent(start, start, action, key, repeat))
+        }
+        for (repeat in 0..repeats) {
+            send(KeyEvent.ACTION_DOWN, repeat)
+            settle(1)
+        }
+        send(KeyEvent.ACTION_UP, 0)
+        settle()
+    }
+
     /** [briefly] for things that hide themselves after a few seconds. */
     fun shoot(name: String, briefly: Boolean = false) {
         settle(if (briefly) 6 else 14)
