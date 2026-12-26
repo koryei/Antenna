@@ -16,7 +16,10 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -80,9 +83,8 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
     private var caption = 0
     private var portalLanguage = "en"
 
-    // IPTV transport streams often start mid-GOP.
     private val extractors = DefaultExtractorsFactory()
-        .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
+        .setTsExtractorFlags(tsFlags(split = false))
         .setTsSubtitleFormats(listOf(assumedCaptionFormat))
     private val main = Handler(Looper.getMainLooper())
     private var framesSplit = false
@@ -234,10 +236,21 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
         player.release()
     }
 
+    /**
+     * HLS keeps its own reader for the transport stream inside, so it needs telling separately. It
+     * already assumes captions where the playlist does not mention any.
+     */
+    private fun hlsSource(item: MediaItem): MediaSource = HlsMediaSource.Factory(httpSource)
+        .setExtractorFactory(DefaultHlsExtractorFactory(tsFlags(framesSplit), true))
+        .setLoadErrorHandlingPolicy(StopWhenRefused())
+        .createMediaSource(item)
+
     private fun start(url: String, hls: Boolean) {
         val item = MediaItem.Builder().setUri(url)
         if (hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
-        if (startMs > 0) player.setMediaItem(item.build(), startMs) else player.setMediaItem(item.build())
+        // No position of our own means the source's default, which for live is the live edge.
+        val from = if (startMs > 0) startMs else C.TIME_UNSET
+        if (hls) player.setMediaSource(hlsSource(item.build()), from) else player.setMediaItem(item.build(), from)
         player.prepare()
         player.playWhenReady = true
         sawPicture = false
@@ -263,12 +276,13 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
         main.postDelayed(::watchForStall, STALL_CHECK_MS)
     }
 
+    // IPTV transport streams often start mid-GOP, so any keyframe will do.
+    private fun tsFlags(split: Boolean) = DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+        if (split) DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS else 0
+
     private fun splitFrames(split: Boolean) {
         framesSplit = split
-        extractors.setTsExtractorFlags(
-            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                if (split) DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS else 0,
-        )
+        extractors.setTsExtractorFlags(tsFlags(split))
     }
 
     /**
