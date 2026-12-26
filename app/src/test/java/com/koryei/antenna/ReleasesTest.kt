@@ -3,10 +3,16 @@ package com.koryei.antenna
 import com.koryei.antenna.update.Release
 import com.koryei.antenna.update.Releases
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -61,6 +67,25 @@ class ReleasesTest {
     ).build()
 
     @Test
+    fun cancellingAStalledDownloadEndsItAndLeavesOtherFilesAlone() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().body("late").bodyDelay(30, TimeUnit.SECONDS).build())
+            val folder = Files.createTempDirectory("updates").toFile()
+            // What a second attempt has already written under the name they share.
+            val newer = File(folder, "antenna.apk").apply { writeText("newer") }
+            val release = Release("1", "", server.url("/a.apk").toString(), 4, digest)
+            val job = launch(Dispatchers.Default) { Releases.download(OkHttpClient(), release, newer) {} }
+            server.takeRequest()
+
+            withTimeout(5_000) { job.cancelAndJoin() }
+
+            assertEquals("newer", newer.readText())
+            assertEquals(listOf("antenna.apk"), folder.list()!!.toList())
+        }
+    }
+
+    @Test
     fun aRedirectToAnotherProtocolIsNotFollowed() {
         // Plain HTTP to HTTPS here; the same switch refuses the way down, which matters.
         MockWebServer().use { server ->
@@ -84,6 +109,7 @@ class ReleasesTest {
         assertEquals("the new app", file.readText())
 
         for (wrong in listOf(release.copy(sha256 = digest), release.copy(size = 3), release.copy(size = 99))) {
+            file.delete()
             assertTrue(runCatching { Releases.download(serving(bytes), wrong, file) {} }.isFailure)
             assertFalse(file.exists())
         }

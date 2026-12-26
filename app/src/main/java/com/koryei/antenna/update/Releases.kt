@@ -4,9 +4,10 @@ import com.koryei.antenna.log.AppLog
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
-import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -86,37 +87,54 @@ object Releases {
         }
     }
 
-    /** Fetches the APK into [into], which is left behind only if it is exactly what was listed. */
+    /**
+     * Fetches the APK into [into], which appears only if it is exactly what was listed. Each attempt
+     * writes a file of its own, so one that was cancelled cannot spoil the next.
+     */
     suspend fun download(http: OkHttpClient, release: Release, into: File, progress: (Int) -> Unit) =
         withContext(Dispatchers.IO) {
-            var complete = false
+            val request = Request.Builder().url(release.apkUrl).header("User-Agent", "Antenna").build()
+            val call = http.httpsOnly().newCall(request)
+            // A read that is waiting for bytes does not notice a cancel; closing the connection ends it.
+            val closer = launch {
+                try {
+                    awaitCancellation()
+                } finally {
+                    call.cancel()
+                }
+            }
+            val part = File.createTempFile("download", ".part", into.parentFile)
             try {
-                http.httpsOnly().newCall(Request.Builder().url(release.apkUrl).header("User-Agent", "Antenna").build())
-                    .execute().use { response ->
-                        if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                        val digest = MessageDigest.getInstance("SHA-256")
-                        var total = 0L
-                        into.outputStream().use { out ->
-                            val input = response.body.byteStream()
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                coroutineContext.ensureActive()
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                total += count
-                                if (total > release.size) throw IOException("longer than listed")
-                                digest.update(buffer, 0, count)
-                                out.write(buffer, 0, count)
-                                progress((total * 100 / release.size).toInt())
-                            }
+                call.execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    var total = 0L
+                    part.outputStream().use { out ->
+                        val input = response.body.byteStream()
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > release.size) throw IOException("longer than listed")
+                            digest.update(buffer, 0, count)
+                            out.write(buffer, 0, count)
+                            progress((total * 100 / release.size).toInt())
                         }
-                        if (total != release.size) throw IOException("incomplete")
-                        val found = digest.digest().joinToString("") { "%02x".format(it) }
-                        if (found != release.sha256) throw IOException("damaged")
-                        complete = true
                     }
+                    if (total != release.size) throw IOException("incomplete")
+                    val found = digest.digest().joinToString("") { "%02x".format(it) }
+                    if (found != release.sha256) throw IOException("damaged")
+                    if (!part.renameTo(into)) throw IOException("could not be saved")
+                }
+            } catch (e: IOException) {
+                // Closing the connection to cancel is not a failed download.
+                ensureActive()
+                throw e
             } finally {
-                if (!complete) into.delete()
+                part.delete()
+                closer.cancel()
             }
         }
 }

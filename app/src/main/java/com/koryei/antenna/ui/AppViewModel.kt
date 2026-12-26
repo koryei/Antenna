@@ -662,6 +662,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (e: ActivityNotFoundException) {
                     AppLog.e("no installer on this device", e)
                     UpdateState.Message("This device has no installer. Update with adb instead.")
+                } catch (e: SecurityException) {
+                    AppLog.e("the installer refused the download", e)
+                    UpdateState.Message("This device would not open the download. Update with adb instead.")
                 }
             }
         }
