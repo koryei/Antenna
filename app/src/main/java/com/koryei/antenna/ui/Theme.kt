@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalContentColor
+import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
 
@@ -40,7 +41,12 @@ fun AntennaTheme(content: @Composable () -> Unit) {
             onSurface = Color.White,
         ),
     ) {
-        // Text takes this colour unless told otherwise; without it the default is black.
-        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+        CompositionLocalProvider(
+            // Text takes this colour unless told otherwise; without it the default is black.
+            LocalContentColor provides Color.White,
+            // The library spaces letters apart for small print held close. At this size it only looks loose.
+            LocalTextStyle provides LocalTextStyle.current.copy(letterSpacing = 0.sp),
+            content = content,
+        )
     }
 }

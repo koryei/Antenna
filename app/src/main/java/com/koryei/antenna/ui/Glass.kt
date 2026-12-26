@@ -171,12 +171,12 @@ private fun paint(art: Art, image: Bitmap?): Painted {
     }
     canvas.drawRect(0f, 0f, width, height, wash)
     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    fun cover(into: android.graphics.Canvas, left: Float, wide: Float, tall: Float, fromTop: Boolean) {
+    fun cover(into: android.graphics.Canvas, left: Float, wide: Float, tall: Float) {
         val picture = image!!
         val scale = max(wide / picture.width, tall / picture.height)
         val place = Matrix().apply {
             setScale(scale, scale)
-            postTranslate(left + (wide - picture.width * scale) / 2, if (fromTop) 0f else (tall - picture.height * scale) / 2)
+            postTranslate(left + (wide - picture.width * scale) / 2, (tall - picture.height * scale) / 2)
         }
         into.save()
         into.clipRect(left, 0f, left + wide, tall)
@@ -184,13 +184,13 @@ private fun paint(art: Art, image: Bitmap?): Painted {
         into.restore()
     }
     // A logo stays sharp and out of the wash: blurred lettering only looks like a smudge.
-    if (usable && !art.isLogo) cover(canvas, 0f, width, height, fromTop = false)
+    if (usable && !art.isLogo) cover(canvas, 0f, width, height)
     val soft = blurred(base, 16)
     if (usable && !art.isLogo) {
         if (poster) {
-            cover(canvas, width * (1 - POSTER_WIDTH), width * POSTER_WIDTH, height * POSTER_HEIGHT, fromTop = true)
+            cover(canvas, width * (1 - POSTER_WIDTH), width * POSTER_WIDTH, height * POSTER_HEIGHT)
         } else {
-            cover(canvas, 0f, width, height, fromTop = false)
+            cover(canvas, 0f, width, height)
         }
     }
     return Painted(art, poster, soft, blurred(base, 9))
@@ -215,7 +215,7 @@ private fun BoxScope.Artwork(painted: Painted) {
     if (art.url.isEmpty()) return
     val place = when {
         art.isLogo -> Modifier.align(Alignment.TopEnd).padding(top = 116.dp, end = 72.dp).size(280.dp, 140.dp)
-        // The upper part of a poster: a title printed at its foot would only repeat ours, behind the rows.
+        // The middle of a poster: a title printed at its head or foot would only repeat ours.
         painted.poster -> Modifier.align(Alignment.TopEnd).fillMaxWidth(POSTER_WIDTH).fillMaxHeight(POSTER_HEIGHT)
             .dissolve(left = 0.5f, bottom = 0.45f)
         else -> Modifier.fillMaxSize().dissolve(left = 0.5f, bottom = 0.55f)
@@ -223,7 +223,6 @@ private fun BoxScope.Artwork(painted: Painted) {
     AsyncImage(
         art.url, null, place,
         contentScale = if (art.isLogo) ContentScale.Fit else ContentScale.Crop,
-        alignment = if (painted.poster) Alignment.TopCenter else Alignment.Center,
     )
 }
 

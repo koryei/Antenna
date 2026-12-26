@@ -115,7 +115,11 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
     LaunchedEffect(channel?.id) { if (channel != null) scenery.art = Art(channel.name, isLogo = true) }
 
     Column(Modifier.fillMaxSize()) {
-        ProgrammeHeader(channel, channel?.let { listings[it.id] }.orEmpty(), at)
+        Box {
+            ProgrammeHeader(channel, channel?.let { listings[it.id] }.orEmpty(), at)
+            // What the buttons do, apart from what is on.
+            MetaLine(listOf("OK  Watch", "≡  My List", "◀◀ ▶▶  Page"), Modifier.align(Alignment.TopEnd).padding(end = SideMargin, top = 7.dp))
+        }
         GlideGroup {
         LazyRow(
             contentPadding = PaddingValues(horizontal = SideMargin, vertical = 4.dp),
@@ -236,6 +240,15 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                     Row(Modifier.height(ROW), verticalAlignment = Alignment.CenterVertically) {
                         ChannelName(row, row.id == channel.id, row.id in favourites)
                         Box(Modifier.width(timeline).fillMaxHeight()) {
+                            // The present moment, beneath the names so it never crosses one out.
+                            val lit = focused && row.id == channel.id && at == now
+                            if (!lit && now >= from && now < from + Guide.SPAN) {
+                                Box(
+                                    Modifier
+                                        .offset(x = timeline * ((now - from).toFloat() / Guide.SPAN))
+                                        .width(2.dp).fillMaxHeight().background(Accent),
+                                )
+                            }
                             val slots = Guide.slots(listings[row.id].orEmpty(), from, from + Guide.SPAN)
                             slots.forEach { slot ->
                                 val width = timeline * ((slot.stop - slot.start).toFloat() / Guide.SPAN)
@@ -272,14 +285,6 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                                     }
                                 }
                             }
-                            // The present moment.
-                            if (now >= from && now < from + Guide.SPAN) {
-                                Box(
-                                    Modifier
-                                        .offset(x = timeline * ((now - from).toFloat() / Guide.SPAN))
-                                        .width(2.dp).fillMaxHeight().background(Accent),
-                                )
-                            }
                         }
                     }
                 }
@@ -291,15 +296,17 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
 @Composable
 private fun ChannelName(channel: Channel, chosen: Boolean, saved: Boolean) {
     Row(Modifier.width(NAMES).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("${channel.number}", Modifier.width(36.dp), color = if (saved) Accent else Muted, fontSize = 12.sp, maxLines = 1)
+        Text("${channel.number}", Modifier.width(36.dp), color = Muted, fontSize = 12.sp, maxLines = 1)
         Text(
             channel.name,
+            Modifier.weight(1f, fill = false),
             color = if (chosen) Color.White else Muted,
             fontSize = 13.sp,
             fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (saved) Text("★", Modifier.padding(start = 6.dp), color = Muted, fontSize = 11.sp)
     }
 }
 
@@ -311,20 +318,17 @@ private fun ProgrammeHeader(channel: Channel?, listing: List<Programme>, at: Lon
         val programme = Guide.on(listing, at)
         Text(
             programme?.title ?: channel.name,
-            fontSize = 22.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         MetaLine(
             listOf(
                 programme?.let { "${day(it.start)}  ${clockTime(it.start)}–${clockTime(it.stop)}" }.orEmpty(),
                 channel.name,
-                "OK to watch live",
-                "≡ My List",
-                "◀◀ ▶▶ page",
             ),
         )
         Text(
             programme?.description.orEmpty(),
-            Modifier.padding(top = 4.dp), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Modifier.padding(top = 4.dp).width(600.dp), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
     }
 }
