@@ -112,6 +112,8 @@ fun videoKey(title: Title, seasonId: String = "", episode: String = ""): String 
 
 data class AppState(
     val ready: Boolean = false,
+    /** The saved settings cannot be unlocked at the moment. */
+    val locked: Boolean = false,
     val settings: PortalSettings = PortalSettings(),
     val stack: List<Route> = listOf(Route.Home),
     val connection: Connection = Connection.Connecting(),
@@ -263,7 +265,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         Installer.clear(app, olderThanMs = 3600_000L)
         viewModelScope.launch {
-            val settings = app.settingsStore.data.first()
+            val settings = savedSettings()
             _state.update {
                 it.copy(
                     ready = true,
@@ -273,6 +275,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             openLastPending = settings.openLastChannel
             if (settings.isComplete) connect()
+        }
+    }
+
+    /**
+     * Keeps trying until the Keystore lets the settings be read. Carrying on without them would show
+     * an empty setup form, and saving that would replace what is stored.
+     */
+    private suspend fun savedSettings(): PortalSettings {
+        var wait = 500L
+        while (true) {
+            try {
+                return app.settingsStore.data.first()
+            } catch (e: IOException) {
+                _state.update { it.copy(locked = true) }
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(10_000)
+            }
         }
     }
 
@@ -304,7 +323,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveSettings(change: (PortalSettings) -> PortalSettings) {
         _state.update { it.copy(settings = change(it.settings)) }
-        viewModelScope.launch { app.settingsStore.updateData { state.value.settings } }
+        viewModelScope.launch {
+            // The Keystore can refuse for a moment; that must not close the app.
+            attempt("save settings") { app.settingsStore.updateData { state.value.settings } }.onFailure {
+                Toast.makeText(app, "Couldn't save your settings. Change them again to retry.", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun finishSettings() {

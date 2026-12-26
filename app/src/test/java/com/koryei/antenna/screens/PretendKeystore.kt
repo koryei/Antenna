@@ -31,7 +31,8 @@ class PretendKeystore : Provider("AndroidKeyStore", 1.0, "For tests") {
     }
 
     class Store : KeyStoreSpi() {
-        override fun engineGetKey(alias: String?, password: CharArray?): Key = KEY
+        override fun engineGetKey(alias: String?, password: CharArray?): Key =
+            if (failing) throw java.security.ProviderException("Keystore busy") else KEY
         override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
         override fun engineStore(stream: OutputStream?, password: CharArray?) = Unit
         override fun engineGetCertificateChain(alias: String?): Array<Certificate>? = null
@@ -51,6 +52,10 @@ class PretendKeystore : Provider("AndroidKeyStore", 1.0, "For tests") {
 
     companion object {
         private val KEY = SecretKeySpec(ByteArray(32) { 7 }, "AES")
+
+        /** Set to stand for a Keystore that is not answering. */
+        @Volatile
+        var failing = false
 
         fun install() {
             Security.removeProvider("AndroidKeyStore")

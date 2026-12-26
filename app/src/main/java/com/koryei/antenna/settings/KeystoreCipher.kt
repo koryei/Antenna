@@ -2,6 +2,7 @@ package com.koryei.antenna.settings
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import com.koryei.antenna.log.AppLog
 import java.io.File
@@ -21,6 +22,11 @@ internal object KeystoreCipher {
     private const val TRANSFORM = "AES/GCM/NoPadding"
     private const val IV_BYTES = 12
 
+    /**
+     * One caller at a time: at first launch the settings and the history both ask, and a second new
+     * key would replace the first and make whatever it had locked unreadable.
+     */
+    @Synchronized
     private fun key(): SecretKey {
         val store = KeyStore.getInstance(STORE).apply { load(null) }
         (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
@@ -42,6 +48,8 @@ internal object KeystoreCipher {
     }
 
     fun decrypt(data: ByteArray): ByteArray {
+        // Too short to hold anything: damaged, the same as if it failed its check.
+        if (data.size <= IV_BYTES) throw AEADBadTagException("truncated")
         val cipher = Cipher.getInstance(TRANSFORM)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, IV_BYTES))
         return cipher.doFinal(data, IV_BYTES, data.size - IV_BYTES)
@@ -61,6 +69,8 @@ fun historyKey(context: Context): ByteArray {
             return KeystoreCipher.decrypt(file.readBytes())
         } catch (e: AEADBadTagException) {
             AppLog.e("history key is damaged; starting a new one")
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            AppLog.e("history key can never be unlocked; starting a new one")
         }
     }
     val key = ByteArray(32).also(SecureRandom()::nextBytes)

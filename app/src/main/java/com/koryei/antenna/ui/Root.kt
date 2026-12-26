@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -12,10 +13,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
+import androidx.tv.material3.Text
 import com.koryei.antenna.data.Rules
 import com.koryei.antenna.portal.Kind
 
@@ -40,7 +44,16 @@ fun AntennaRoot(viewModel: AppViewModel) {
                 false
             },
         ) {
-            if (!state.ready) return@Box
+            if (!state.ready) {
+                if (state.locked) {
+                    Text(
+                        "Unlocking your saved settings… If this stays, restart the TV.",
+                        Modifier.align(Alignment.Center).padding(SideMargin),
+                        color = Color.White,
+                    )
+                }
+                return@Box
+            }
             if (state.playing != null) {
                 BackHandler { viewModel.stopPlayback() }
                 val watching = (state.playing as? Playable.Live)?.channel?.id
