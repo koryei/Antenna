@@ -197,7 +197,7 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
         if (on && chosen != null) parameters.addOverride(TrackSelectionOverride(chosen.group, chosen.index))
         player.trackSelectionParameters = parameters.build()
 
-        val name = chosen?.language?.let { Locale(it).displayLanguage }
+        val name = namedLanguage(chosen?.language)?.let { Locale(it).displayLanguage }
             ?: if (captions.size > 1) "Track ${caption + 1}" else "On"
         onCaptions(CaptionState(available = chosen != null, on = on && chosen != null, name = name))
     }

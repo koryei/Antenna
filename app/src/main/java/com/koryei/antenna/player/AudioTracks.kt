@@ -25,13 +25,16 @@ fun audioTracks(tracks: Tracks): List<Pair<AudioTrack, Int>> = tracks.groups
         }
     }
 
+/** Streams mark a track with no language as blank or "und", neither of which is a name to show. */
+fun namedLanguage(code: String?): String? = code?.takeIf { it.isNotBlank() && it != "und" }
+
 /**
  * A name for each track: its language, or its number when the stream gives none. Tracks that would
  * read the same are told apart by their speaker layout or number.
  */
 fun audioNames(tracks: List<Pair<String?, Int>>, inLocale: Locale = Locale.getDefault()): List<String> {
     val plain = tracks.mapIndexed { index, (language, _) ->
-        language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(inLocale) } ?: "Track ${index + 1}"
+        namedLanguage(language)?.let { Locale(it).getDisplayLanguage(inLocale) } ?: "Track ${index + 1}"
     }
     val detailed = plain.mapIndexed { index, name ->
         if (plain.count { it == name } == 1) return@mapIndexed name
