@@ -103,3 +103,18 @@ class ReconnectTest {
         assertFalse(awaitRetry(budget, { error("must not wait") }) { _, _ -> })
     }
 }
+
+class SignInWordsTest {
+    /** What the viewer reads must say what to check, whichever way the portal says no. */
+    @Test
+    fun eachKindOfTroubleSaysWhatToCheck() {
+        fun words(reason: String, cause: Throwable? = null, http: Int? = null) =
+            Faults.signIn(PortalException("handshake", reason, cause, http))
+        assertTrue("MAC address" in words("Authorization failed."))
+        assertTrue("MAC address" in words("HTTP 403"))
+        assertTrue("online" in words("Network error: timeout", java.io.IOException("timeout")))
+        assertTrue("portal address" in words("The portal did not return JSON"))
+        // A message written by the provider is passed on as it is.
+        assertEquals("Subscription expired", words("Subscription expired"))
+    }
+}

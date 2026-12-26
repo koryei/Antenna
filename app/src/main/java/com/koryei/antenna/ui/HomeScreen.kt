@@ -241,8 +241,10 @@ fun ConnectionNotice(connection: Connection, onRetry: () -> Unit, onSettings: ()
             ) {
                 if (connection is Connection.Failed) {
                     Text("Can't reach your portal", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    Text(connection.message, fontSize = TitleText, textAlign = TextAlign.Center)
-                    Text("Check the details in Settings.", color = Muted, fontSize = BodyText)
+                    Text(connection.message, fontSize = TitleText, lineHeight = 25.sp, textAlign = TextAlign.Center)
+                    if (connection.detail.isNotEmpty()) {
+                        Text(connection.detail, color = Muted, fontSize = SmallText, textAlign = TextAlign.Center)
+                    }
                     GlideGroup {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PillButton("Try again", onRetry, Modifier.restorable("notice:retry", true), icon = R.drawable.ic_replay)

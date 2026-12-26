@@ -50,6 +50,20 @@ object Faults {
         }
     }
 
+    /** Why signing in did not work, and what the viewer can do about it. */
+    fun signIn(error: PortalException): String = when {
+        error.cause is IOException -> "Nothing answered. Check that this TV is online and that the portal address is right."
+        error.http == 401 || error.http == 403 || REFUSALS.any { error.reason.contains(it, ignoreCase = true) } ->
+            "The portal didn't accept this device. Check the MAC address, or ask your provider."
+        error.http != null -> http(error.http).message
+        NOT_A_PORTAL.any { error.reason.contains(it, ignoreCase = true) } ->
+            "Something answered, but not like a portal. Check the portal address."
+        else -> error.reason
+    }
+
+    private val REFUSALS = listOf("Authorization failed", "Access denied", "HTTP 401", "HTTP 403", "rejected a new token")
+    private val NOT_A_PORTAL = listOf("did not return JSON", "Unexpected response", "portal URL is not valid")
+
     fun player(errorCode: Int, httpStatus: Int?, errorName: String): Fault {
         if (httpStatus != null) return http(httpStatus)
         // Plain words for the viewer; the error's own name goes to the log.

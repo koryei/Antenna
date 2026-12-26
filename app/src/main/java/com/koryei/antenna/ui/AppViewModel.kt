@@ -84,7 +84,8 @@ sealed interface Route {
 sealed interface Connection {
     data class Connecting(val note: String = "Connecting to your portal…") : Connection
     data object Online : Connection
-    data class Failed(val message: String) : Connection
+    /** [detail] is the technical reason, for whoever helps the viewer. */
+    data class Failed(val message: String, val detail: String = "") : Connection
 }
 
 /** What the player is showing. */
@@ -335,7 +336,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update { it.copy(connection = Connection.Connecting(note)) }
                 }
                 if (!again) {
-                    _state.update { it.copy(connection = Connection.Failed(error.message.orEmpty())) }
+                    val detail = error.message.orEmpty()
+                    val failed = if (error is PortalException) Connection.Failed(Faults.signIn(error), detail) else Connection.Failed(detail)
+                    _state.update { it.copy(connection = failed) }
                     break
                 }
             }
