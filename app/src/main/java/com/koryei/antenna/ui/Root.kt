@@ -3,43 +3,69 @@ package com.koryei.antenna.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
+import com.koryei.antenna.portal.Kind
 
 @UnstableApi
 @Composable
 fun AntennaRoot(viewModel: AppViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // Held here so the channel list is where you left it after watching something.
-    val genreList = rememberLazyListState()
-    val channelList = rememberLazyListState()
+    val catalogue by viewModel.catalogue.collectAsStateWithLifecycle()
+    // Scroll positions and focus are kept per screen, so Back lands where you left.
+    val screens = rememberSaveableStateHolder()
+    val focus = remember { FocusMemory() }
 
     AntennaTheme {
         Box(Modifier.fillMaxSize().background(Backdrop)) {
-            when (state.screen) {
-                Screen.STARTING -> Unit
-                Screen.SETTINGS -> {
-                    BackHandler(enabled = state.settings.isComplete) { viewModel.openBrowse() }
-                    SettingsScreen(state.settings, viewModel::saveSettings, viewModel::openBrowse)
+            if (!state.ready) return@Box
+            if (state.playing != null) {
+                BackHandler { viewModel.stopPlayback() }
+                PlayerScreen(state, catalogue.liveCategories, viewModel.stream.player, viewModel::retry, viewModel::zap)
+            } else {
+                val route = state.route
+                BackHandler(enabled = state.stack.size > 1) { viewModel.back() }
+                screens.SaveableStateProvider(route.key) {
+                    CompositionLocalProvider(LocalFocusMemory provides focus, LocalScreenKey provides route.key) {
+                        remember { focus.enter(route.key) }
+                        LaunchedEffect(Unit) {
+                            repeat(3) { withFrameNanos {} }
+                            focus.settle(route.key)
+                        }
+                        Screen(viewModel, state, route)
+                    }
                 }
-                Screen.BROWSE -> BrowseScreen(
-                    state = state,
-                    genreList = genreList,
-                    channelList = channelList,
-                    onGenre = viewModel::selectGenre,
-                    onPlay = viewModel::play,
-                    onReload = viewModel::reload,
-                    onSettings = viewModel::openSettings,
-                )
-                Screen.PLAYER -> {
-                    BackHandler { viewModel.stopPlayback() }
-                    PlayerScreen(state, viewModel.livePlayer.player, viewModel::retryPlayback)
-                }
+            }
+        }
+    }
+}
+
+@UnstableApi
+@Composable
+private fun Screen(viewModel: AppViewModel, state: AppState, route: Route) {
+    when (route) {
+        Route.Settings -> SettingsScreen(state.settings, viewModel::saveSettings, viewModel::finishSettings, viewModel::connect)
+        is Route.Details -> DetailsScreen(viewModel, route.title)
+        else -> Column(Modifier.fillMaxSize()) {
+            TopBar(route, viewModel::open)
+            when (route) {
+                Route.Home -> HomeScreen(viewModel, state)
+                is Route.Live -> LiveScreen(viewModel, state, route.categoryId)
+                Route.Movies -> ShelvesScreen(viewModel, state, Kind.MOVIE)
+                Route.Shows -> ShelvesScreen(viewModel, state, Kind.SERIES)
+                Route.MyList -> MyListScreen(viewModel, state)
+                Route.Search -> SearchScreen(viewModel, state)
+                else -> Unit
             }
         }
     }

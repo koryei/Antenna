@@ -2,6 +2,7 @@ package com.koryei.antenna
 
 import com.koryei.antenna.log.AppLog
 import com.koryei.antenna.log.Redactor
+import com.koryei.antenna.portal.Kind
 import com.koryei.antenna.portal.PortalClient
 import com.koryei.antenna.portal.PortalException
 import com.koryei.antenna.settings.PortalSettings
@@ -83,7 +84,7 @@ class PortalClientTest {
     fun `signs in once and reads genres and channels`() = runBlocking {
         val client = client()
         client.connect()
-        assertEquals("News", client.genres()[1].title)
+        assertEquals("News", client.categories(Kind.LIVE)[1].title)
         assertEquals(listOf("One", "Two"), client.channels().map { it.name })
         assertEquals(listOf("handshake", "get_profile", "get_genres", "get_all_channels"), actions())
     }
@@ -113,7 +114,7 @@ class PortalClientTest {
         }
         val client = client()
         client.connect()
-        assertEquals(2, client.genres().size)
+        assertEquals(2, client.categories(Kind.LIVE).size)
         assertEquals(
             listOf("handshake", "get_profile", "get_genres", "handshake", "get_profile", "get_genres"),
             actions(),
@@ -138,7 +139,7 @@ class PortalClientTest {
         override = { action, _ ->
             if (action == "get_genres") MockResponse(body = "Authorization failed.") else null
         }
-        val error = assertThrows(PortalException::class.java) { runBlocking { client().genres() } }
+        val error = assertThrows(PortalException::class.java) { runBlocking { client().categories(Kind.LIVE) } }
         assertEquals("get_genres", error.action)
         assertEquals(2, actions().count { it == "get_genres" })
         assertEquals(2, actions().count { it == "handshake" })
@@ -155,7 +156,7 @@ class PortalClientTest {
         }
         val client = client()
         client.connect()
-        listOf(async { client.genres() }, async { client.channels() }).awaitAll()
+        listOf(async { client.categories(Kind.LIVE) }, async { client.channels() }).awaitAll()
         assertEquals(2, actions().count { it == "handshake" })
     }
 
@@ -192,5 +193,61 @@ class PortalClientTest {
         }
         val html = assertThrows(PortalException::class.java) { runBlocking { client().connect() } }
         assertEquals("handshake failed: The portal did not return JSON", html.message)
+    }
+
+    @Test
+    fun `movie lists are paged`() = runBlocking {
+        override = { action, _ ->
+            if (action != "get_ordered_list") null
+            else json(
+                """{"total_items":"30","max_page_items":14,"data":[{"id":5,"name":"Film","year":"2021-03-01",
+                "screenshot_uri":"/stalker_portal/screenshots/1/5.jpg","time":"95","rating_imdb":"0","cmd":"/media/file_5.mpg"}]}""",
+            )
+        }
+        val page = client().titles(Kind.MOVIE, "9", page = 2)
+        val request = seen.last().request.url
+        assertEquals("vod", request.queryParameter("type"))
+        assertEquals("2", request.queryParameter("p"))
+        assertEquals("9", request.queryParameter("category"))
+        assertEquals(30, page.total)
+        assertTrue(page.hasMore)
+        val film = page.items.single()
+        assertEquals("2021", film.year)
+        assertEquals("", film.rating)
+        assertEquals(95, film.minutes)
+        assertEquals(server.url("/stalker_portal/screenshots/1/5.jpg").toString(), film.poster)
+    }
+
+    @Test
+    fun `episodes come from the season and are linked through vod`() = runBlocking {
+        override = { action, _ ->
+            if (action != "get_ordered_list") null
+            else json("""{"data":[{"id":"8:2","name":"Season 2","series":[2,1],"cmd":"c2VyaWVz"},{"id":"8:1","name":"Season 1","series":[1],"cmd":"b25l"}]}""")
+        }
+        val client = client()
+        val seasons = client.seasons("8")
+        assertEquals(listOf("Season 1", "Season 2"), seasons.map { it.name })
+        val episode = client.episodes("8", seasons[1])[1]
+        assertEquals("2", episode.series)
+
+        client.createLink(episode.cmd, Kind.SERIES, episode.series)
+        val request = seen.last().request.url
+        assertEquals("vod", request.queryParameter("type"))
+        assertEquals(listOf("2"), request.queryParameterValues("series"))
+        assertEquals("c2VyaWVz", request.queryParameter("cmd"))
+    }
+
+    @Test
+    fun `reads the short guide with either kind of time`() = runBlocking {
+        override = { action, _ ->
+            if (action != "get_short_epg") null
+            else json(
+                """[{"name":"Later","time":"2026-01-01 11:00:00","time_to":"2026-01-01 12:00:00"},
+                {"name":"First","start_timestamp":"100","stop_timestamp":200}]""",
+            )
+        }
+        val guide = client().shortEpg("3")
+        assertEquals(listOf("First", "Later"), guide.map { it.title })
+        assertEquals(1_767_265_200L, guide[1].start)
     }
 }

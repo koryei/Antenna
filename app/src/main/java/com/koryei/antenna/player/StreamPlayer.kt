@@ -34,12 +34,13 @@ fun routeMedia3Logs() {
 sealed interface PlayerStatus {
     data object Loading : PlayerStatus
     data object Playing : PlayerStatus
+    data object Ended : PlayerStatus
     data class Failed(val message: String) : PlayerStatus
 }
 
-/** One ExoPlayer for live TV, using the device's own decoders. */
+/** The app's one ExoPlayer, using the device's own decoders. */
 @UnstableApi
-class LivePlayer(context: Context, http: OkHttpClient) {
+class StreamPlayer(context: Context, http: OkHttpClient) {
     private val httpSource = OkHttpDataSource.Factory(http)
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
@@ -61,18 +62,17 @@ class LivePlayer(context: Context, http: OkHttpClient) {
     var onAudioWarning: (String) -> Unit = {}
 
     private var currentUrl: String? = null
+    private var startMs = 0L
     private var triedHls = false
 
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (currentUrl == null) return
                 when (playbackState) {
                     Player.STATE_BUFFERING -> onStatus(PlayerStatus.Loading)
                     Player.STATE_READY -> onStatus(PlayerStatus.Playing)
-                    Player.STATE_ENDED -> {
-                        AppLog.w("playback ended: the server closed the stream")
-                        onStatus(PlayerStatus.Failed("The stream ended"))
-                    }
+                    Player.STATE_ENDED -> onStatus(PlayerStatus.Ended)
                 }
             }
 
@@ -82,9 +82,10 @@ class LivePlayer(context: Context, http: OkHttpClient) {
         })
     }
 
-    fun play(url: String, userAgent: String) {
+    fun play(url: String, userAgent: String, fromMs: Long = 0) {
         httpSource.setUserAgent(userAgent)
         currentUrl = url
+        startMs = fromMs
         val path = url.substringBefore('?').lowercase()
         triedHls = path.endsWith(".m3u8") || url.contains("extension=m3u8", ignoreCase = true)
         start(url, hls = triedHls)
@@ -102,7 +103,7 @@ class LivePlayer(context: Context, http: OkHttpClient) {
     private fun start(url: String, hls: Boolean) {
         val item = MediaItem.Builder().setUri(url)
         if (hls) item.setMimeType(MimeTypes.APPLICATION_M3U8)
-        player.setMediaItem(item.build())
+        if (startMs > 0) player.setMediaItem(item.build(), startMs) else player.setMediaItem(item.build())
         player.prepare()
         player.playWhenReady = true
     }

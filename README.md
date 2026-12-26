@@ -2,7 +2,25 @@
 
 A minimal, D-pad-first Fire TV client for a Stalker/Ministra portal.
 
-**Status:** Phase 1 (playback proof). Next: Phase 2 (live TV experience), Phase 3 (movies and series).
+**Status:** live TV, guide, search, movies and series are built. It has only been run against a test
+portal, never a real one or a Fire TV Stick.
+
+## What it does
+
+- **Home:** continue watching, recent and favourite channels, My List, categories.
+- **Live TV:** a row per category, with now and next for the focused channel.
+- **Movies and Shows:** paged rows per category, details, seasons and episodes, resume.
+- **Search:** channels instantly from the local cache; movies and shows from the portal after 3 letters.
+- **Cache:** categories, channels and guide data in Room, with FTS4 channel search.
+
+## Remote
+
+| Where | Key | Action |
+|---|---|---|
+| Any tile | hold OK, or Menu | add to or remove from My List / favourites |
+| Live player | Up / Down | change channel |
+| Movie or episode | Left / Right, OK | seek 10 seconds, pause |
+| Anywhere | Back | previous screen, focus where you left it |
 
 ## Build
 
@@ -41,3 +59,15 @@ Settings → Advanced request identity (`IdentityDefaults` in the source).
 - `minSdk` is 25 (Fire OS 6) until the stick's version is confirmed.
 - Audio uses the device's decoders. The Media3 FFmpeg extension is not included.
 - No watchdog/keep-alive requests are sent to the portal.
+- `create_link` is called only when you press play or change channel; zapping waits until you stop
+  pressing, and the previous stream is released first.
+- The channel cache (including each channel's `cmd`) sits unencrypted in the app's private database.
+  It is wiped when the portal URL or MAC changes.
+
+## Portal behaviour: assumptions
+
+- Images come from the portal: channel `logo` and movie/show `screenshot_uri`. A bare logo file name
+  is looked for in the portal's `misc/logos/320/`.
+- Guide data comes from `get_short_epg`; its times are read in the timezone from Settings.
+- Movies and series are listed with `get_categories` and `get_ordered_list`. Seasons are the entries
+  returned for a series' `movie_id`; episodes are played with `create_link&type=vod&series=N`.

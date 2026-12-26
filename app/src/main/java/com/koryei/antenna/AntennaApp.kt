@@ -2,14 +2,27 @@ package com.koryei.antenna
 
 import android.app.Application
 import androidx.media3.common.util.UnstableApi
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.disk.directory
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import com.koryei.antenna.data.AntennaDb
+import com.koryei.antenna.data.Library
 import com.koryei.antenna.player.routeMedia3Logs
+import com.koryei.antenna.portal.IdentityDefaults
 import com.koryei.antenna.settings.createSettingsStore
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
 @UnstableApi
-class AntennaApp : Application() {
+class AntennaApp : Application(), SingletonImageLoader.Factory {
     val settingsStore by lazy { createSettingsStore(this) }
+
+    val library by lazy { Library(AntennaDb.create(this)) }
 
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -22,5 +35,22 @@ class AntennaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         routeMedia3Logs()
+    }
+
+    /** Logos and posters: bounded caches, because the stick has little memory and storage. */
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val images = http.newBuilder()
+            .addInterceptor { chain ->
+                chain.proceed(chain.request().newBuilder().header("User-Agent", IdentityDefaults.USER_AGENT).build())
+            }
+            .build()
+        return ImageLoader.Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { images })) }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }
+            .diskCache {
+                DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(64L * 1024 * 1024).build()
+            }
+            .crossfade(true)
+            .build()
     }
 }

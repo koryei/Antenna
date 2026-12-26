@@ -4,6 +4,10 @@ import com.koryei.antenna.log.AppLog
 import com.koryei.antenna.log.Redactor
 import com.koryei.antenna.settings.PortalSettings
 import java.io.IOException
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +36,7 @@ class PortalClient(
         ?: throw PortalException("setup", "The portal URL is not valid")
     private val template = Template(settings, clock)
     private val authLock = Mutex()
+    private val zone: TimeZone = TimeZone.getTimeZone(settings.timezone)
 
     @Volatile
     private var token: String? = null
@@ -44,16 +49,22 @@ class PortalClient(
 
     private class TokenRejected(val detail: String) : Exception(detail)
 
+    private companion object {
+        const val MAX_EPISODE_PAGES = 20
+    }
+
     /** handshake followed by get_profile. */
     suspend fun connect() {
         authenticate(stale = token)
     }
 
-    suspend fun genres(): List<Genre> {
-        val js = authorized("itv", "get_genres")
-        val items = js as? JsonArray ?: throw unexpected("get_genres", js)
+    /** Live genres, or movie and series categories. */
+    suspend fun categories(kind: Kind): List<Category> {
+        val action = if (kind == Kind.LIVE) "get_genres" else "get_categories"
+        val js = authorized(kind.api, action)
+        val items = js as? JsonArray ?: throw unexpected(action, js)
         return items.filterIsInstance<JsonObject>()
-            .map { Genre(id = it.text("id"), title = it.text("title")) }
+            .map { Category(id = it.text("id"), title = it.text("title")) }
             .filter { it.id.isNotEmpty() }
     }
 
@@ -69,27 +80,151 @@ class PortalClient(
                         name = it.text("name"),
                         genreId = it.text("tv_genre_id"),
                         cmd = it.text("cmd"),
+                        logo = logoUrl(it.text("logo")),
                     )
                 }
                 .sortedBy { it.number }
         }
     }
 
-    /** Asks for one playable URL. Call only when the user has chosen to play something. */
-    suspend fun createLink(cmd: String): String {
-        val extra = listOf("cmd" to cmd) + template.params(settings.createLinkParams)
-        val js = authorized("itv", "create_link", extra) as? JsonObject
+    /** The current programme and the ones after it. */
+    suspend fun shortEpg(channelId: String): List<Programme> {
+        val js = authorized("itv", "get_short_epg", listOf("ch_id" to channelId, "size" to "4"))
+        val items = js as? JsonArray ?: return emptyList()
+        return items.filterIsInstance<JsonObject>().mapNotNull {
+            val start = it.text("start_timestamp").toLongOrNull() ?: parseTime(it.text("time"))
+            val stop = it.text("stop_timestamp").toLongOrNull() ?: parseTime(it.text("time_to"))
+            if (start == null || stop == null || stop <= start) return@mapNotNull null
+            Programme(start, stop, it.text("name"), it.text("descr"))
+        }.sortedBy { it.start }
+    }
+
+    /** One page of a movie or series list. Pages start at 1. */
+    suspend fun titles(kind: Kind, categoryId: String, page: Int, search: String = ""): TitlePage {
+        val params = buildList {
+            add("category" to categoryId.ifEmpty { "*" })
+            add("movie_id" to "0")
+            add("season_id" to "0")
+            add("episode_id" to "0")
+            add("p" to page.toString())
+            add("sortby" to "added")
+            if (search.isNotEmpty()) add("search" to search)
+        }
+        val (items, js) = orderedList(kind, params)
+        return TitlePage(
+            items = items.map { title(kind, it) }.filter { it.id.isNotEmpty() },
+            page = page,
+            total = js.text("total_items").toIntOrNull() ?: items.size,
+            pageSize = js.text("max_page_items").toIntOrNull()?.takeIf { it > 0 } ?: items.size.coerceAtLeast(1),
+        )
+    }
+
+    suspend fun seasons(seriesId: String): List<Season> {
+        val (items, _) = orderedList(Kind.SERIES, listOf("movie_id" to seriesId, "season_id" to "0", "episode_id" to "0", "p" to "1"))
+        return items.map {
+            Season(
+                id = it.text("id"),
+                name = it.text("name"),
+                cmd = it.text("cmd"),
+                episodeNumbers = it.numbers("series"),
+            )
+        }.sortedBy { season -> season.name.filter(Char::isDigit).toIntOrNull() ?: 0 }
+    }
+
+    /** Episodes of a season, paging through the portal's list only as far as that one season. */
+    suspend fun episodes(seriesId: String, season: Season): List<Episode> {
+        if (season.episodeNumbers.isNotEmpty()) {
+            return season.episodeNumbers.sorted().map {
+                Episode(id = "${season.id}:$it", name = "Episode $it", cmd = season.cmd, series = it.toString())
+            }
+        }
+        val found = mutableListOf<Episode>()
+        for (page in 1..MAX_EPISODE_PAGES) {
+            val (items, js) = orderedList(
+                Kind.SERIES,
+                listOf("movie_id" to seriesId, "season_id" to season.id, "episode_id" to "0", "p" to page.toString()),
+            )
+            found += items.map { Episode(it.text("id"), it.text("name"), it.text("cmd"), series = "") }
+            if (items.isEmpty() || found.size >= (js.text("total_items").toIntOrNull() ?: 0)) break
+        }
+        return found
+    }
+
+    /** For portals that keep the playable command on a file list under a movie or episode. */
+    suspend fun fileCmd(kind: Kind, movieId: String, seasonId: String = "0", episodeId: String = "0"): String {
+        val (items, _) = orderedList(kind, listOf("movie_id" to movieId, "season_id" to seasonId, "episode_id" to episodeId, "p" to "1"))
+        return items.firstNotNullOfOrNull { it.text("cmd").ifEmpty { null } }
+            ?: throw PortalException("get_ordered_list", "No playable file for this title")
+    }
+
+    /**
+     * Asks for one playable URL. Call only when the user has chosen to play something.
+     * Series episodes are linked through `vod`, with the episode number in `series`.
+     */
+    suspend fun createLink(cmd: String, kind: Kind = Kind.LIVE, series: String = ""): String {
+        val type = if (kind == Kind.LIVE) "itv" else "vod"
+        val own = buildList {
+            add("cmd" to cmd)
+            if (series.isNotEmpty()) add("series" to series)
+        }
+        val taken = own.map { it.first }.toSet()
+        val extra = own + template.params(settings.createLinkParams).filter { it.first !in taken }
+        val js = authorized(type, "create_link", extra) as? JsonObject
             ?: throw PortalException("create_link", "Unexpected response")
         val error = js.text("error")
         if (error.isNotEmpty()) throw PortalException("create_link", error)
 
         val url = StreamCmd.stripPrefix(js.text("cmd"))
         if (!url.contains("://")) {
-            val kind = if (url.isEmpty()) "no stream address returned" else "unsupported command \"${url.substringBefore(' ')}\""
-            throw PortalException("create_link", kind)
+            val problem = if (url.isEmpty()) "no stream address returned" else "unsupported command \"${url.substringBefore(' ')}\""
+            throw PortalException("create_link", problem)
         }
         return url
     }
+
+    private suspend fun orderedList(kind: Kind, params: List<Pair<String, String>>): Pair<List<JsonObject>, JsonObject> {
+        val js = authorized(kind.api, "get_ordered_list", params) as? JsonObject
+            ?: throw PortalException("get_ordered_list", "Unexpected response")
+        val data = js["data"] as? JsonArray ?: throw unexpected("get_ordered_list", js)
+        return data.filterIsInstance<JsonObject>() to js
+    }
+
+    private fun title(kind: Kind, item: JsonObject) = Title(
+        id = item.text("id"),
+        kind = kind,
+        name = item.text("name").ifEmpty { item.text("o_name") },
+        poster = posterUrl(item.text("screenshot_uri")),
+        description = item.text("description"),
+        year = item.text("year").take(4),
+        rating = item.text("rating_imdb").takeIf { (it.toFloatOrNull() ?: 0f) > 0f }.orEmpty(),
+        genres = item.text("genres_str"),
+        minutes = item.text("time").toIntOrNull() ?: 0,
+        cmd = item.text("cmd"),
+        episodeNumbers = item.numbers("series"),
+    )
+
+    /** Assumption: bare logo names live under the portal's `misc/logos/320/`. */
+    private fun logoUrl(logo: String): String = when {
+        logo.isEmpty() -> ""
+        "://" in logo -> logo
+        logo.startsWith("/") -> endpoint.load.resolve(logo)?.toString().orEmpty()
+        else -> endpoint.referer.removeSuffix("c/") + "misc/logos/320/" + logo
+    }
+
+    private fun posterUrl(path: String): String = when {
+        path.isEmpty() -> ""
+        "://" in path -> path
+        else -> endpoint.load.resolve(path)?.toString().orEmpty()
+    }
+
+    /** `yyyy-MM-dd HH:mm:ss` in the configured timezone, to epoch seconds. */
+    private fun parseTime(value: String): Long? {
+        val format = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = zone }
+        return format.parse(value, ParsePosition(0))?.let { it.time / 1000 }
+    }
+
+    private fun JsonObject.numbers(key: String): List<Int> =
+        (this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }.orEmpty()
 
     /** Runs a call with the current token; if the portal rejects it, signs in again and retries once. */
     private suspend fun authorized(

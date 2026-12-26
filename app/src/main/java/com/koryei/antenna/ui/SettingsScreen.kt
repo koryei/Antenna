@@ -11,18 +11,15 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,13 +74,9 @@ fun SettingsScreen(
     settings: PortalSettings,
     onChange: ((PortalSettings) -> PortalSettings) -> Unit,
     onDone: () -> Unit,
+    onReload: () -> Unit,
 ) {
     val context = LocalContext.current
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        withFrameNanos {} // Lazy rows exist only after the first layout.
-        first.requestFocus()
-    }
 
     fun edit(field: Field) = prompt(context, field.label, field.get(settings)) { text ->
         val updated = field.set(settings, text.trim())
@@ -102,19 +95,19 @@ fun SettingsScreen(
         item { Heading("Settings") }
         items(portalFields.size) { index ->
             val field = portalFields[index]
-            val modifier = if (index == 0) Modifier.focusRequester(first) else Modifier
-            SettingRow(field, settings, modifier) { edit(field) }
+            SettingRow(field, settings, Modifier.restorable("field:${field.label}", isDefault = index == 0)) { edit(field) }
         }
         item {
-            FocusRow(
-                onClick = {
-                    if (settings.isComplete) onDone()
-                    else Toast.makeText(context, "Enter the portal URL and MAC address first", Toast.LENGTH_LONG).show()
-                },
-                modifier = Modifier.padding(top = 8.dp),
-                selected = true,
-            ) {
-                Text("Save and connect", color = Accent, fontWeight = FontWeight.Bold)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(
+                    "Save and connect",
+                    {
+                        if (settings.isComplete) onDone()
+                        else Toast.makeText(context, "Enter the portal URL and MAC address first", Toast.LENGTH_LONG).show()
+                    },
+                    Modifier.restorable("done"),
+                )
+                if (settings.isComplete) PillButton("Reload channels", onReload, Modifier.restorable("reload"), quiet = true)
             }
         }
         item {
@@ -125,10 +118,10 @@ fun SettingsScreen(
         }
         items(identityFields.size) { index ->
             val field = identityFields[index]
-            SettingRow(field, settings, Modifier) { edit(field) }
+            SettingRow(field, settings, Modifier.restorable("field:${field.label}")) { edit(field) }
         }
         item {
-            FocusRow(onClick = { onChange { it.withDefaultIdentity() } }) { Text("Reset advanced to defaults") }
+            PillButton("Reset advanced to defaults", { onChange { it.withDefaultIdentity() } }, Modifier.restorable("reset"))
         }
     }
 }
@@ -140,11 +133,13 @@ private fun Heading(text: String) {
 
 @Composable
 private fun SettingRow(field: Field, settings: PortalSettings, modifier: Modifier, onClick: () -> Unit) {
-    FocusRow(onClick, modifier.fillMaxWidth(), selected = true) {
-        Text(field.label, modifier = Modifier.width(230.dp))
-        Column {
-            Text(field.get(settings).ifEmpty { field.empty }, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            field.help(settings)?.let { Text(it, color = Muted, fontSize = 12.sp) }
+    FocusSurface(onClick, modifier.fillMaxWidth(), container = Panel) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(field.label, fontSize = 14.sp, modifier = Modifier.width(230.dp))
+            Column {
+                Text(field.get(settings).ifEmpty { field.empty }, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                field.help(settings)?.let { Text(it, color = Muted, fontSize = 11.sp) }
+            }
         }
     }
 }
