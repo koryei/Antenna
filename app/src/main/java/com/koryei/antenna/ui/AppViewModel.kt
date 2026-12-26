@@ -20,6 +20,7 @@ import com.koryei.antenna.data.storedTitle
 import com.koryei.antenna.log.AppLog
 import com.koryei.antenna.net.awaitNetwork
 import com.koryei.antenna.net.isOnline
+import com.koryei.antenna.net.localAddress
 import com.koryei.antenna.player.CaptionState
 import com.koryei.antenna.player.PlayerStatus
 import com.koryei.antenna.player.StreamPlayer
@@ -35,6 +36,10 @@ import com.koryei.antenna.portal.Season
 import com.koryei.antenna.portal.Template
 import com.koryei.antenna.portal.Title
 import com.koryei.antenna.settings.PortalSettings
+import com.koryei.antenna.setup.SetupServer
+import java.io.IOException
+import java.security.SecureRandom
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -64,6 +69,7 @@ sealed interface Route {
     data class Details(val title: Title) : Route { override val key = "details:${title.kind.api}:${title.id}" }
     data object Settings : Route { override val key = "settings" }
     data object Check : Route { override val key = "check" }
+    data object Phone : Route { override val key = "phone" }
 }
 
 sealed interface Connection {
@@ -131,6 +137,9 @@ data class SeriesState(
     val error: String? = null,
 )
 
+/** [url] is empty when nothing is listening. */
+data class PhoneState(val url: String = "", val pin: String = "", val message: String = "")
+
 data class CheckState(val lines: List<CheckLine> = emptyList(), val running: Boolean = false)
 
 data class SearchState(
@@ -143,6 +152,9 @@ data class SearchState(
 
 /** How long a channel must be on to count as watched. */
 private const val WATCHED_MS = 5_000L
+
+/** How long a phone setup code stays good. */
+private const val PHONE_SETUP_MS = 10 * 60_000L
 
 @UnstableApi
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -170,6 +182,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _series = MutableStateFlow(SeriesState())
     val series: StateFlow<SeriesState> = _series.asStateFlow()
+
+    private val _phone = MutableStateFlow(PhoneState())
+    val phone: StateFlow<PhoneState> = _phone.asStateFlow()
+    private var setupServer: SetupServer? = null
+    private var setupTimeout: Job? = null
 
     private val _check = MutableStateFlow(CheckState())
     val check: StateFlow<CheckState> = _check.asStateFlow()
@@ -221,7 +238,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val stack = when (route) {
                 // Tabs replace each other; Back from any of them returns Home.
                 Route.Home -> listOf(Route.Home)
-                is Route.Details, Route.Settings, Route.Check -> current.stack + route
+                is Route.Details, Route.Settings, Route.Check, Route.Phone -> current.stack + route
                 else -> listOf(Route.Home, route)
             }
             current.copy(stack = stack)
@@ -297,6 +314,51 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val channels = library.channels.first()
         val last = Rules.lastChannel(library.recents.first().map { it.channelId }, "", channels) ?: return
         if (state.value.playing == null && state.value.stack == listOf(Route.Home)) playChannel(last, channels)
+    }
+
+    fun startPhoneSetup() {
+        stopPhoneSetup()
+        val address = localAddress(app)
+        if (address == null) {
+            _phone.value = PhoneState(message = "Connect the TV to your network first, or type on the TV.")
+            return
+        }
+        val pin = "%06d".format(Locale.US, SecureRandom().nextInt(1_000_000))
+        val server = try {
+            SetupServer(address, pin, state.value.settings, { outcome ->
+                viewModelScope.launch { onPhoneSetup(outcome) }
+            })
+        } catch (e: IOException) {
+            AppLog.e("phone setup could not listen", e)
+            _phone.value = PhoneState(message = "Phone setup could not start. Type on the TV instead.")
+            return
+        }
+        setupServer = server
+        _phone.value = PhoneState(server.url, pin)
+        setupTimeout = viewModelScope.launch {
+            delay(PHONE_SETUP_MS)
+            stopPhoneSetup()
+            _phone.value = PhoneState(message = "The code expired.")
+        }
+    }
+
+    fun stopPhoneSetup() {
+        setupTimeout?.cancel()
+        setupServer?.close()
+        setupServer = null
+        _phone.value = PhoneState()
+    }
+
+    private fun onPhoneSetup(outcome: SetupServer.Outcome) {
+        stopPhoneSetup()
+        when (outcome) {
+            SetupServer.Outcome.LockedOut -> _phone.value = PhoneState(message = "Too many wrong PINs.")
+            is SetupServer.Outcome.Received -> {
+                saveSettings(outcome.apply)
+                Toast.makeText(app, "Received from your phone", Toast.LENGTH_LONG).show()
+                finishSettings()
+            }
+        }
     }
 
     fun runCheck() {
@@ -661,6 +723,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        stopPhoneSetup()
         stream.release()
     }
 }

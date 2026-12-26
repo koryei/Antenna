@@ -66,7 +66,12 @@ private fun Screen(viewModel: AppViewModel, state: AppState, route: Route) {
         Route.Settings -> SettingsScreen(
             state.settings, viewModel::saveSettings, viewModel::finishSettings, viewModel::connect,
             onCheck = { viewModel.open(Route.Check) },
+            onPhone = { viewModel.open(Route.Phone) },
         )
+        Route.Phone -> {
+            val phone by viewModel.phone.collectAsStateWithLifecycle()
+            PhoneScreen(phone, viewModel::startPhoneSetup, viewModel::stopPhoneSetup, onType = { viewModel.back() })
+        }
         Route.Check -> {
             val check by viewModel.check.collectAsStateWithLifecycle()
             CheckScreen(check, viewModel::runCheck)

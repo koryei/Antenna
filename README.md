@@ -47,6 +47,13 @@ Keystore key). Nothing is built into the app. Logs go through one redacting logg
 
 "Open into the last channel" is off by default. When on, starting the app plays that channel.
 
+## Phone setup
+
+Settings → Set up with your phone shows a QR code and a 6-digit PIN. The TV serves a one-page form on
+your home network only while that screen is open (10 minutes at most), closes after one use or five
+wrong PINs, and never puts stored details into the page. It is plain HTTP, so on a shared network type
+on the TV instead.
+
 ## Connection check
 
 Settings → Connection check signs in and tries a few small requests, without asking for a stream or the

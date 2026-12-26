@@ -82,6 +82,7 @@ fun SettingsScreen(
     onDone: () -> Unit,
     onReload: () -> Unit,
     onCheck: () -> Unit,
+    onPhone: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -100,9 +101,17 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item { Heading("Settings") }
+        item {
+            // First on a new install, so the long details need not be typed with the remote.
+            PillButton(
+                "Set up with your phone",
+                onPhone,
+                Modifier.padding(bottom = 8.dp).restorable("phone", isDefault = !settings.isComplete),
+            )
+        }
         items(portalFields.size) { index ->
             val field = portalFields[index]
-            SettingRow(field, settings, Modifier.restorable("field:${field.label}", isDefault = index == 0)) { edit(field) }
+            SettingRow(field, settings, Modifier.restorable("field:${field.label}", isDefault = index == 0 && settings.isComplete)) { edit(field) }
         }
         item {
             ChoiceRow(
