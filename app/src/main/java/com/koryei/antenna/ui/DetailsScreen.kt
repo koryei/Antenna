@@ -90,14 +90,15 @@ private fun MovieActions(viewModel: AppViewModel, title: Title, at: ProgressRow?
 private fun ShowActions(viewModel: AppViewModel, title: Title, series: SeriesState, progress: List<ProgressRow>, isSaved: Boolean) {
     val season = series.seasons?.getOrNull(series.selected)
     val last = progress.firstOrNull { it.titleId == title.id }
-    val episode = series.episodes?.firstOrNull { last != null && videoKey(title, season?.id.orEmpty(), it.series.ifEmpty { it.id }) == last.key }
-        ?: series.episodes?.firstOrNull()
+    // Only the episode that was left half-watched is resumed; in another season it is a plain "Play".
+    val resumed = series.episodes?.firstOrNull { last != null && videoKey(title, season?.id.orEmpty(), it.series.ifEmpty { it.id }) == last.key }
+    val episode = resumed ?: series.episodes?.firstOrNull()
     // Shown while episodes load too, so focus starts on Play rather than moving there later.
     val nothingToPlay = series.error != null || series.seasons?.isEmpty() == true
     GlideGroup {
         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!nothingToPlay) {
-                val label = if (episode == null) "Play" else (if (last != null) "Resume " else "Play ") + episode.name
+                val label = if (episode == null) "Play" else (if (resumed != null) "Resume " else "Play ") + episode.name
                 PillButton(
                     label,
                     { if (season != null && episode != null) viewModel.playEpisode(title, season, episode) },
