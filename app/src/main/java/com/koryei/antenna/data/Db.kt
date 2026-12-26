@@ -131,8 +131,18 @@ abstract class CacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertProgrammes(rows: List<ProgrammeRow>)
 
-    @Query("DELETE FROM programmes WHERE channelId = :channelId OR stop < :before")
-    abstract suspend fun deleteProgrammes(channelId: String, before: Long)
+    @Query("DELETE FROM programmes WHERE stop < :before OR (channelId = :channelId AND start < :to AND stop > :from)")
+    protected abstract suspend fun deleteProgrammes(channelId: String, from: Long, to: Long, before: Long)
+
+    /**
+     * Puts [rows], all of one channel, in place of whatever was listed over the same hours. A short
+     * answer must not wipe the rest of a longer one. Programmes that ended [before] go too.
+     */
+    @Transaction
+    open suspend fun replaceProgrammes(rows: List<ProgrammeRow>, before: Long) {
+        deleteProgrammes(rows.first().channelId, rows.minOf { it.start }, rows.maxOf { it.stop }, before)
+        insertProgrammes(rows)
+    }
 
     @Query("DELETE FROM categories")
     protected abstract suspend fun deleteAllCategories()

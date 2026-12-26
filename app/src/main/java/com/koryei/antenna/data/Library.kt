@@ -128,10 +128,7 @@ class Library(
             try {
                 val fresh = portal.shortEpg(channelId)
                 if (fresh.isNotEmpty()) {
-                    cache.deleteProgrammes(channelId, now - STALE_SECONDS)
-                    cache.insertProgrammes(
-                        fresh.map { ProgrammeRow(channelId, it.start, it.stop, it.title, it.description) },
-                    )
+                    keep(channelId, fresh, now)
                     rows = cache.programmes(channelId, now)
                 }
             } catch (e: PortalException) {
@@ -162,10 +159,14 @@ class Library(
         // Noted afterwards, so that a request cut off by scrolling on can be made again.
         listingAskedAt[channelId] = clock()
         if (fresh.isEmpty()) return false
-        cache.deleteProgrammes(channelId, now - STALE_SECONDS)
-        cache.insertProgrammes(fresh.map { ProgrammeRow(channelId, it.start, it.stop, it.title, it.description) })
+        keep(channelId, fresh, now)
         return true
     }
+
+    private suspend fun keep(channelId: String, fresh: List<Programme>, now: Long) = cache.replaceProgrammes(
+        fresh.map { ProgrammeRow(channelId, it.start, it.stop, it.title, it.description) },
+        before = now - STALE_SECONDS,
+    )
 
     suspend fun markWatched(channelId: String) = change(Unit) { owner ->
         val now = clock()
