@@ -56,13 +56,17 @@ private val portalFields = listOf(
         { s, v -> if (v.isEmpty()) s.copy(mac = "") else normalizeMac(v)?.let { s.copy(mac = it) } },
         help = { "12 characters; the colons are optional" },
     ),
-    Field("STB model", { it.model }, { s, v -> s.copy(model = v) }),
     Field("Timezone", { it.timezone }, { s, v -> s.copy(timezone = v) }),
     Field("Language", { it.language }, { s, v -> s.copy(language = v) }),
-    Field("Serial number (optional)", { it.serialNumber }, { s, v -> s.copy(serialNumber = v) }),
-    Field("Device ID (optional)", { it.deviceId }, { s, v -> s.copy(deviceId = v) }),
-    Field("Device ID 2 (optional)", { it.deviceId2 }, { s, v -> s.copy(deviceId2 = v) }),
-    Field("Signature (optional)", { it.signature }, { s, v -> s.copy(signature = v) }),
+)
+
+/** Only some providers ask for these. */
+private val deviceFields = listOf(
+    Field("STB model", { it.model }, { s, v -> s.copy(model = v) }),
+    Field("Serial number", { it.serialNumber }, { s, v -> s.copy(serialNumber = v) }),
+    Field("Device ID", { it.deviceId }, { s, v -> s.copy(deviceId = v) }),
+    Field("Device ID 2", { it.deviceId2 }, { s, v -> s.copy(deviceId2 = v) }),
+    Field("Signature", { it.signature }, { s, v -> s.copy(signature = v) }),
 )
 
 private val identityFields = listOf(
@@ -99,81 +103,93 @@ fun SettingsScreen(
         }
     }
 
+    val connect = {
+        if (settings.isComplete) onDone()
+        else Toast.makeText(context, "Enter the portal URL and MAC address first", Toast.LENGTH_LONG).show()
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 27.dp, bottom = 48.dp),
+        contentPadding = PaddingValues(start = SideMargin, end = SideMargin, top = 27.dp, bottom = SideMargin),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        item { Heading("Settings") }
+        item { Text("Settings", Modifier.padding(bottom = 10.dp), fontSize = DisplayText, fontWeight = FontWeight.Bold) }
         item {
             // First on a new install, so the long details need not be typed with the remote.
-            PillButton(
-                "Set up with your phone",
-                onPhone,
-                Modifier.padding(bottom = 8.dp).restorable("phone", isDefault = !settings.isComplete),
-            )
+            PillButton("Set up with your phone", onPhone, Modifier.restorable("phone", isDefault = !settings.isComplete))
         }
+
+        item { Heading("Your portal") }
         items(portalFields.size) { index ->
             val field = portalFields[index]
             SettingRow(field, settings, Modifier.restorable("field:${field.label}", isDefault = index == 0 && settings.isComplete)) { edit(field) }
         }
         item {
-            ChoiceRow(
-                "Open into the last channel",
-                if (settings.openLastChannel) "On" else "Off",
-                Modifier.restorable("openLast"),
-            ) { onChange { it.copy(openLastChannel = !it.openLastChannel) } }
-        }
-        item {
-            ChoiceRow(
-                "Check for updates",
-                (if (updates) "Ask me first" else "Off") + "   ·   this is version $version",
-                Modifier.restorable("updates"),
-            ) { onUpdates(!updates) }
-        }
-        item {
             // Coming from the fields lands on Save, not on whatever sits nearest the middle.
-            val saveFocus = remember { FocusRequester() }
-            GlideGroup {
-            Row(
-                Modifier.padding(top = 8.dp).focusRestorer(saveFocus).focusGroup(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                PillButton(
-                    "Save and connect",
-                    {
-                        if (settings.isComplete) onDone()
-                        else Toast.makeText(context, "Enter the portal URL and MAC address first", Toast.LENGTH_LONG).show()
-                    },
-                    Modifier.focusRequester(saveFocus).restorable("done"),
-                )
+            val save = remember { FocusRequester() }
+            Actions(save) {
+                PillButton("Save and connect", connect, Modifier.focusRequester(save).restorable("done"))
                 if (settings.isComplete) {
-                    PillButton("Reload channels", onReload, Modifier.restorable("reload"), quiet = true)
-                    PillButton("Connection check", onCheck, Modifier.restorable("check"), quiet = true)
+                    PillButton("Reload channels", onReload, Modifier.restorable("reload"))
+                    PillButton("Connection check", onCheck, Modifier.restorable("check"))
                 }
-                PillButton("Update now", onCheckUpdate, Modifier.restorable("updateNow"), quiet = true)
             }
+        }
+
+        item { Heading("This app") }
+        item {
+            ChoiceRow("Open into the last channel", if (settings.openLastChannel) "On" else "Off", Modifier.restorable("openLast")) {
+                onChange { it.copy(openLastChannel = !it.openLastChannel) }
             }
         }
         item {
-            Column(Modifier.padding(top = 24.dp)) {
-                Heading("Advanced request identity")
-                Text("These defaults are assumptions, not copied from StbEmu.", color = Muted)
+            ChoiceRow("Check for updates", if (updates) "Ask me first" else "Off", Modifier.restorable("updates")) { onUpdates(!updates) }
+        }
+        item {
+            val update = remember { FocusRequester() }
+            Actions(update) {
+                PillButton("Update now", onCheckUpdate, Modifier.focusRequester(update).restorable("updateNow"))
+                Text("This is version $version", color = Muted, fontSize = BodyText)
             }
         }
+
+        item { Heading("Device details", "Leave these alone unless your provider asks for them.") }
+        items(deviceFields.size) { index ->
+            val field = deviceFields[index]
+            SettingRow(field, settings, Modifier.restorable("field:${field.label}")) { edit(field) }
+        }
+
+        item { Heading("Advanced request identity", "These defaults are assumptions, not copied from StbEmu.") }
         items(identityFields.size) { index ->
             val field = identityFields[index]
             SettingRow(field, settings, Modifier.restorable("field:${field.label}")) { edit(field) }
         }
         item {
-            PillButton("Reset advanced to defaults", { onChange { it.withDefaultIdentity() } }, Modifier.restorable("reset"))
+            val save = remember { FocusRequester() }
+            Actions(save) {
+                PillButton("Save and connect", connect, Modifier.focusRequester(save).restorable("done2"))
+                PillButton("Reset advanced to defaults", { onChange { it.withDefaultIdentity() } }, Modifier.restorable("reset"))
+            }
         }
     }
 }
 
+/** The buttons that end a group. [first] is where focus arrives from above or below. */
 @Composable
-private fun Heading(text: String) {
-    Text(text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+private fun Actions(first: FocusRequester, content: @Composable () -> Unit) = GlideGroup {
+    Row(
+        Modifier.padding(top = 8.dp).focusRestorer(first).focusGroup(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+@Composable
+private fun Heading(text: String, note: String = "") {
+    Column(Modifier.padding(top = 26.dp, bottom = 6.dp)) {
+        Text(text, fontSize = TitleText, fontWeight = FontWeight.Bold)
+        if (note.isNotEmpty()) Text(note, color = Muted, fontSize = BodyText)
+    }
 }
 
 @Composable
@@ -183,7 +199,7 @@ private fun SettingRow(field: Field, settings: PortalSettings, modifier: Modifie
             Text(field.label, fontSize = 14.sp, modifier = Modifier.width(230.dp))
             Column {
                 Text(field.get(settings).ifEmpty { field.empty }, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                field.help(settings)?.let { Text(it, color = Muted, fontSize = 11.sp) }
+                field.help(settings)?.let { Text(it, color = Muted, fontSize = SmallText) }
             }
         }
     }
