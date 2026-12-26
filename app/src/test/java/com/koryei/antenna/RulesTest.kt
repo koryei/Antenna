@@ -45,4 +45,18 @@ class RulesTest {
         assertEquals("a", Rules.neighbour(items, 2, 1))
         assertNull(Rules.neighbour(emptyList<String>(), 0, 1))
     }
+
+    @Test
+    fun captionsButtonGoesOffEachTrackOff() {
+        assertEquals(true to 0, Rules.nextCaption(false, 0, 2))
+        assertEquals(true to 1, Rules.nextCaption(true, 0, 2))
+        assertEquals(false to 0, Rules.nextCaption(true, 1, 2))
+        assertEquals(false to 0, Rules.nextCaption(true, 0, 1))
+    }
+
+    @Test
+    fun captionsButtonDoesNothingWithoutCaptions() {
+        assertEquals(true to 0, Rules.nextCaption(true, 0, 0))
+        assertEquals(false to 0, Rules.nextCaption(false, 0, 0))
+    }
 }

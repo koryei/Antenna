@@ -19,6 +19,7 @@ portal, never a real one or a Fire TV Stick.
 |---|---|---|
 | Any tile | hold OK, or Menu | add to or remove from My List / favourites |
 | Live player | Up / Down | change channel |
+| Any player | Menu (≡) | captions: off, each language, off (remembered) |
 | Movie or episode | Left / Right, OK | seek 10 seconds, pause |
 | Anywhere | Back | previous screen, focus where you left it |
 
@@ -63,6 +64,19 @@ Settings → Advanced request identity (`IdentityDefaults` in the source).
   pressing, and the previous stream is released first.
 - The channel cache (including each channel's `cmd`) sits unencrypted in the app's private database.
   It is wiped when the portal URL or MAC changes.
+
+## Stream handling
+
+H.264 frames are found from access unit delimiters. A stream without them shows no picture, so after
+8 seconds the same link is reopened with frames found from slice headers.
+
+## Captions
+
+One button, Menu (≡). Until it is pressed, the app follows the television's caption setting, and it
+always uses the television's caption size and colours. CEA-608/708, DVB bitmap, WebVTT and embedded
+file subtitles are handled. **Teletext subtitles are not** (Media3 has no teletext decoder). Because
+many streams carry CEA-608 without saying so, "Captions: On" can be offered on a channel that sends
+none.
 
 ## Portal behaviour: assumptions
 

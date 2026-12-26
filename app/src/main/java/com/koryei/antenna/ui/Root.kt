@@ -31,7 +31,10 @@ fun AntennaRoot(viewModel: AppViewModel) {
             if (!state.ready) return@Box
             if (state.playing != null) {
                 BackHandler { viewModel.stopPlayback() }
-                PlayerScreen(state, catalogue.liveCategories, viewModel.stream.player, viewModel::retry, viewModel::zap)
+                PlayerScreen(
+                    state, catalogue.liveCategories, viewModel.stream.player,
+                    viewModel::retry, viewModel::zap, viewModel.stream::cycleCaptions,
+                )
             } else {
                 val route = state.route
                 BackHandler(enabled = state.stack.size > 1) { viewModel.back() }

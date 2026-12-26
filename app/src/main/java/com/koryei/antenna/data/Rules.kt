@@ -30,4 +30,15 @@ object Rules {
     /** The item [delta] steps away, wrapping at both ends; used for up/down zapping. */
     fun <T> neighbour(items: List<T>, index: Int, delta: Int): T? =
         if (items.isEmpty()) null else items[Math.floorMod(index + delta, items.size)]
+
+    /**
+     * What one press of the captions button does: off, then each track in turn, then off again.
+     * Returns whether captions are on and which of the [count] tracks is showing.
+     */
+    fun nextCaption(on: Boolean, index: Int, count: Int): Pair<Boolean, Int> = when {
+        count <= 0 -> on to 0
+        !on -> true to index.coerceIn(0, count - 1)
+        index + 1 < count -> true to index + 1
+        else -> false to 0
+    }
 }

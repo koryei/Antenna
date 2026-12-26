@@ -1,5 +1,10 @@
 package com.koryei.antenna.ui
 
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +53,12 @@ fun SearchScreen(viewModel: AppViewModel, state: AppState) {
             }
         },
     ) {
-        Column(Modifier.padding(start = SideMargin, top = 4.dp).width(244.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        // Down from the top bar starts typing at A.
+        val firstKey = remember { FocusRequester() }
+        Column(
+            Modifier.padding(start = SideMargin, top = 4.dp).width(244.dp).focusRestorer(firstKey).focusGroup(),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 search.query.ifEmpty { "Search" },
                 Modifier.padding(bottom = 10.dp),
@@ -68,7 +78,9 @@ fun SearchScreen(viewModel: AppViewModel, state: AppState) {
                     row.forEach { letter ->
                         FocusSurface(
                             onClick = { viewModel.setQuery(search.query + letter) },
-                            modifier = Modifier.size(34.dp).restorable("key:$letter", isDefault = letter == 'a'),
+                            modifier = Modifier.size(34.dp)
+                                .then(if (letter == 'a') Modifier.focusRequester(firstKey) else Modifier)
+                                .restorable("key:$letter", isDefault = letter == 'a'),
                             focusedContainer = androidx.compose.ui.graphics.Color.White,
                             focusedContent = androidx.compose.ui.graphics.Color.Black,
                             radius = 6.dp,

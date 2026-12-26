@@ -1,11 +1,14 @@
 package com.koryei.antenna.player
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -17,7 +20,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import com.koryei.antenna.data.Rules
 import com.koryei.antenna.log.AppLog
+import java.util.Locale
 import okhttp3.OkHttpClient
 
 /** Media3 logs URLs on its own, so its output is sent through the redacting logger too. */
@@ -38,28 +43,36 @@ sealed interface PlayerStatus {
     data class Failed(val message: String) : PlayerStatus
 }
 
+private const val PICTURE_TIMEOUT_MS = 8_000L
+
 /** The app's one ExoPlayer, using the device's own decoders. */
 @UnstableApi
 class StreamPlayer(context: Context, http: OkHttpClient) {
     private val httpSource = OkHttpDataSource.Factory(http)
+    private val captionPreference = CaptionPreference(context)
+    private var captions = emptyList<CaptionTrack>()
+    private var caption = 0
+    private var portalLanguage = "en"
+
+    // IPTV transport streams often start mid-GOP.
+    private val extractors = DefaultExtractorsFactory()
+        .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)
+        .setTsSubtitleFormats(listOf(assumedCaptionFormat))
+    private val main = Handler(Looper.getMainLooper())
+    private var framesSplit = false
+    private var sawPicture = false
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setMediaSourceFactory(
-            DefaultMediaSourceFactory(
-                httpSource,
-                // IPTV transport streams often start mid-GOP and lack access unit delimiters.
-                DefaultExtractorsFactory().setTsExtractorFlags(
-                    DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                        DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS,
-                ),
-            ),
+            DefaultMediaSourceFactory(httpSource, extractors),
         )
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 30_000, 1_000, 2_500).build())
         .build()
 
     var onStatus: (PlayerStatus) -> Unit = {}
     var onAudioWarning: (String) -> Unit = {}
+    var onCaptions: (CaptionState) -> Unit = {}
 
     private var currentUrl: String? = null
     private var startMs = 0L
@@ -78,14 +91,60 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
 
             override fun onPlayerError(error: PlaybackException) = handle(error)
 
-            override fun onTracksChanged(tracks: Tracks) = report(tracks)
+            override fun onRenderedFirstFrame() {
+                sawPicture = true
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                report(tracks)
+                findCaptions(tracks)
+            }
         })
     }
 
-    fun play(url: String, userAgent: String, fromMs: Long = 0) {
+    /** The captions button: off, each language in turn, off. The choice sticks. */
+    fun cycleCaptions() {
+        val (on, index) = Rules.nextCaption(captionPreference.on, caption, captions.size)
+        if (captions.isNotEmpty()) {
+            captionPreference.on = on
+            caption = index
+            if (on) captions[index].language?.let { captionPreference.language = it }
+        }
+        applyCaptions()
+    }
+
+    private fun preferredLanguage() = captionPreference.language.ifEmpty { portalLanguage }
+
+    private fun findCaptions(tracks: Tracks) {
+        val found = captionTracks(tracks, preferredLanguage())
+        // Choosing a track also reports a track change; only a new set of tracks resets the choice.
+        if (found != captions) {
+            captions = found
+            caption = 0
+        }
+        applyCaptions()
+    }
+
+    private fun applyCaptions() {
+        val on = captionPreference.on
+        val chosen = captions.getOrNull(caption)
+        val parameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
+        if (on && chosen != null) parameters.addOverride(TrackSelectionOverride(chosen.group, chosen.index))
+        player.trackSelectionParameters = parameters.build()
+
+        val name = chosen?.language?.let { Locale(it).displayLanguage }
+            ?: if (captions.size > 1) "Track ${caption + 1}" else "On"
+        onCaptions(CaptionState(available = chosen != null, on = on && chosen != null, name = name))
+    }
+
+    fun play(url: String, userAgent: String, language: String, fromMs: Long = 0) {
         httpSource.setUserAgent(userAgent)
+        portalLanguage = language
         currentUrl = url
         startMs = fromMs
+        splitFrames(false)
         val path = url.substringBefore('?').lowercase()
         triedHls = path.endsWith(".m3u8") || url.contains("extension=m3u8", ignoreCase = true)
         start(url, hls = triedHls)
@@ -94,11 +153,18 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
     /** Stops loading and drops the media item, closing the connection to the portal. */
     fun releaseItem() {
         currentUrl = null
+        main.removeCallbacksAndMessages(null)
+        captions = emptyList()
+        caption = 0
+        onCaptions(CaptionState())
         player.stop()
         player.clearMediaItems()
     }
 
-    fun release() = player.release()
+    fun release() {
+        main.removeCallbacksAndMessages(null)
+        player.release()
+    }
 
     private fun start(url: String, hls: Boolean) {
         val item = MediaItem.Builder().setUri(url)
@@ -106,6 +172,33 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
         if (startMs > 0) player.setMediaItem(item.build(), startMs) else player.setMediaItem(item.build())
         player.prepare()
         player.playWhenReady = true
+        sawPicture = false
+        main.removeCallbacksAndMessages(null)
+        main.postDelayed(::retryUnmarkedFrames, PICTURE_TIMEOUT_MS)
+    }
+
+    private fun splitFrames(split: Boolean) {
+        framesSplit = split
+        extractors.setTsExtractorFlags(
+            DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                if (split) DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS else 0,
+        )
+    }
+
+    /**
+     * H.264 without access unit delimiters yields no frames unless they are found from slice headers.
+     * That cuts marked streams in two, so it is tried only when no picture has arrived. Same link.
+     */
+    private fun retryUnmarkedFrames() {
+        val url = currentUrl ?: return
+        val hasVideo = player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        // With no frames found the video buffer stays empty; a slow link would have buffered something.
+        val starved = player.playbackState == Player.STATE_BUFFERING && player.totalBufferedDuration == 0L
+        if (sawPicture || framesSplit || !hasVideo || !starved) return
+        AppLog.i("playback: no picture yet, finding frames from slice headers")
+        splitFrames(true)
+        player.stop()
+        start(url, hls = triedHls)
     }
 
     private fun handle(error: PlaybackException) {

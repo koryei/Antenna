@@ -3,11 +3,17 @@ package com.koryei.antenna.ui
 import android.app.AlertDialog
 import android.content.Context
 import android.text.InputType
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -98,14 +104,19 @@ fun SettingsScreen(
             SettingRow(field, settings, Modifier.restorable("field:${field.label}", isDefault = index == 0)) { edit(field) }
         }
         item {
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Coming from the fields lands on Save, not on whatever sits nearest the middle.
+            val saveFocus = remember { FocusRequester() }
+            Row(
+                Modifier.padding(top = 8.dp).focusRestorer(saveFocus).focusGroup(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 PillButton(
                     "Save and connect",
                     {
                         if (settings.isComplete) onDone()
                         else Toast.makeText(context, "Enter the portal URL and MAC address first", Toast.LENGTH_LONG).show()
                     },
-                    Modifier.restorable("done"),
+                    Modifier.focusRequester(saveFocus).restorable("done"),
                 )
                 if (settings.isComplete) PillButton("Reload channels", onReload, Modifier.restorable("reload"), quiet = true)
             }
@@ -164,10 +175,15 @@ private fun prompt(context: Context, title: String, current: String, onSave: (St
         .setPositiveButton("Save") { _, _ -> onSave(input.text.toString()) }
         .setNegativeButton("Cancel", null)
         .create()
-    input.setOnEditorActionListener { _, actionId, _ ->
-        if (actionId != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
-        onSave(input.text.toString())
-        dialog.dismiss()
+    // The on-screen keyboard reports "done"; a hardware or remote-app keyboard sends Enter instead.
+    input.setOnEditorActionListener { _, actionId, event ->
+        val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER || event?.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+        if (actionId != EditorInfo.IME_ACTION_DONE && !enter) return@setOnEditorActionListener false
+        // Act on release, so the key-up does not reach the screen behind and reopen the box.
+        if (event == null || event.action == KeyEvent.ACTION_UP) {
+            onSave(input.text.toString())
+            dialog.dismiss()
+        }
         true
     }
     dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)

@@ -10,6 +10,7 @@ import com.koryei.antenna.data.ProgressRow
 import com.koryei.antenna.data.Rules
 import com.koryei.antenna.data.storedTitle
 import com.koryei.antenna.log.AppLog
+import com.koryei.antenna.player.CaptionState
 import com.koryei.antenna.player.PlayerStatus
 import com.koryei.antenna.player.StreamPlayer
 import com.koryei.antenna.portal.Category
@@ -90,6 +91,7 @@ data class AppState(
     val status: PlayerStatus = PlayerStatus.Loading,
     val audioWarning: String? = null,
     val nowNext: Pair<Programme?, Programme?> = null to null,
+    val captions: CaptionState = CaptionState(),
 ) {
     val route: Route get() = stack.last()
 }
@@ -159,6 +161,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val stream = StreamPlayer(application, app.http).also { stream ->
         stream.onStatus = ::onPlayerStatus
         stream.onAudioWarning = { warning -> _state.update { it.copy(audioWarning = warning) } }
+        stream.onCaptions = { captions -> _state.update { it.copy(captions = captions) } }
     }
 
     private var client: PortalClient? = null
@@ -455,7 +458,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun play(url: String, fromMs: Long) {
         val settings = state.value.settings
-        stream.play(url, Template(settings, System::currentTimeMillis).fill(settings.userAgent), fromMs)
+        stream.play(url, Template(settings, System::currentTimeMillis).fill(settings.userAgent), settings.language, fromMs)
         progressJob = viewModelScope.launch {
             while (isActive) {
                 delay(10_000)

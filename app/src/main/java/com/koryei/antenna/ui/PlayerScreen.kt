@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +34,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +53,9 @@ import kotlinx.coroutines.delay
 
 private const val SEEK_MS = 10_000L
 
+/** The see-through top of the information panel, which captions may sit in. */
+private val PANEL_FADE = 70.dp
+
 private fun timestamp(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
     val minutes = "%02d:%02d".format(total / 60 % 60, total % 60)
@@ -65,6 +70,7 @@ fun PlayerScreen(
     player: ExoPlayer,
     onRetry: () -> Unit,
     onZap: (Int) -> Unit,
+    onCaptions: () -> Unit,
 ) {
     val playing = state.playing ?: return
     val live = playing as? Playable.Live
@@ -74,6 +80,9 @@ fun PlayerScreen(
     var paused by remember { mutableStateOf(false) }
     var position by remember { mutableStateOf(0L) }
     var length by remember { mutableStateOf(0L) }
+    var captionPresses by remember { mutableIntStateOf(0) }
+    var captionNotice by remember { mutableStateOf(false) }
+    var panelHeight by remember { mutableIntStateOf(0) }
     val status = state.status
     val failed = status is PlayerStatus.Failed
 
@@ -83,6 +92,14 @@ fun PlayerScreen(
         if (status == PlayerStatus.Playing && !paused) {
             delay(5_000)
             showInfo = false
+        }
+    }
+    // A small note at the top answers the captions button, leaving the captions themselves in view.
+    LaunchedEffect(captionPresses) {
+        if (captionPresses > 0) {
+            captionNotice = true
+            delay(2_500)
+            captionNotice = false
         }
     }
     if (live == null && showInfo) {
@@ -132,6 +149,14 @@ fun PlayerScreen(
                     else -> 0L
                 }
                 when {
+                    event.key == Key.Menu || event.key == Key.Captions -> {
+                        // On release, so holding the button does not race through the choices.
+                        if (event.type == KeyEventType.KeyUp) {
+                            onCaptions()
+                            captionPresses++
+                        }
+                        true
+                    }
                     select -> {
                         if (event.type == KeyEventType.KeyUp) {
                             if (failed) onRetry() else if (live == null) togglePause()
@@ -162,11 +187,37 @@ fun PlayerScreen(
         AndroidView(
             factory = { context ->
                 (LayoutInflater.from(context).inflate(R.layout.player, null) as PlayerView)
-                    .apply { this.player = player }
+                    .apply {
+                        this.player = player
+                        // Size and colours follow the television's caption settings.
+                        subtitleView?.setUserDefaultStyle()
+                        subtitleView?.setUserDefaultTextSize()
+                    }
+            },
+            update = {
+                // Captions move up out of the way while the panel covers the bottom of the picture.
+                val covered = if (showInfo || state.audioWarning != null) panelHeight else 0
+                it.subtitleView?.translationY = -(covered - PANEL_FADE.value * it.resources.displayMetrics.density)
+                    .coerceAtLeast(0f)
             },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
+
+        if (captionNotice) {
+            Text(
+                state.captions.label,
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 27.dp)
+                    .background(Color(0xE6000000), RoundedCornerShape(50))
+                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        val captionHint = if (state.captions.available) "     ≡  ${state.captions.label}" else ""
 
         if (status is PlayerStatus.Failed) {
             Column(Modifier.align(Alignment.Center).padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -180,8 +231,9 @@ fun PlayerScreen(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
+                    .onSizeChanged { panelHeight = it.height }
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000), Color(0xF2000000))))
-                    .padding(start = SideMargin, end = SideMargin, top = 70.dp, bottom = 27.dp),
+                    .padding(start = SideMargin, end = SideMargin, top = PANEL_FADE, bottom = 27.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (live != null) {
@@ -195,7 +247,7 @@ fun PlayerScreen(
                         ProgressLine(now.fraction(), Modifier.width(420.dp).padding(vertical = 2.dp))
                     }
                     if (next != null) Text("Next  ${clockTime(next.start)}  ${next.title}", color = Muted, fontSize = 13.sp, maxLines = 1)
-                    Text(if (status == PlayerStatus.Loading) "Loading…" else "▲ ▼  Change channel", color = Muted, fontSize = 12.sp)
+                    Text(if (status == PlayerStatus.Loading) "Loading…" else "▲ ▼  Change channel$captionHint", color = Muted, fontSize = 12.sp)
                 } else if (playing is Playable.Video) {
                     Text(playing.title.name, fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (playing.episodeName.isNotEmpty()) Text(playing.episodeName, color = Muted, fontSize = 14.sp)
@@ -208,7 +260,7 @@ fun PlayerScreen(
                             fontSize = 14.sp,
                         )
                         Spacer(Modifier.weight(1f))
-                        Text("◀ ▶  10 seconds     OK  ${if (paused) "Play" else "Pause"}", color = Muted, fontSize = 12.sp)
+                        Text("◀ ▶  10 seconds     OK  ${if (paused) "Play" else "Pause"}$captionHint", color = Muted, fontSize = 12.sp)
                     }
                 }
                 state.audioWarning?.let { Text(it, color = Accent) }

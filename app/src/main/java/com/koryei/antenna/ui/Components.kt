@@ -147,7 +147,9 @@ fun PillButton(
         scale = 1.06f,
     ) {
         Row(
-            Modifier.padding(horizontal = if (label.isEmpty()) 10.dp else 16.dp, vertical = 8.dp),
+            // One height for every pill: an icon-only pill that is a pixel taller counts as "below"
+            // its neighbours, and Down would go sideways to it.
+            Modifier.padding(horizontal = if (label.isEmpty()) 10.dp else 16.dp, vertical = 8.dp).height(20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
