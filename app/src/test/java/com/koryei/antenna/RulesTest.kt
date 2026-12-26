@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.koryei.antenna.portal.Channel
 
 class RulesTest {
     @Test
@@ -58,5 +59,20 @@ class RulesTest {
     fun captionsButtonDoesNothingWithoutCaptions() {
         assertEquals(true to 0, Rules.nextCaption(true, 0, 0))
         assertEquals(false to 0, Rules.nextCaption(false, 0, 0))
+    }
+
+    @Test
+    fun leftGoesToTheLastOtherChannelStillListed() {
+        val channels = listOf("1", "2", "3").map { Channel(it, it.toInt(), "Channel $it", "", "", "") }
+        fun last(current: String, vararg recent: String) = Rules.lastChannel(recent.toList(), current, channels)?.id
+
+        // Watched 1 then 2: back and forth between them.
+        assertEquals("1", last("2", "2", "1"))
+        assertEquals("2", last("1", "2", "1"))
+        // Just zapped to 3, not yet counted as watched.
+        assertEquals("2", last("3", "2", "1"))
+        // A channel the portal has since dropped is passed over.
+        assertEquals("1", last("3", "9", "1"))
+        assertNull(last("1", "1"))
     }
 }

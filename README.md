@@ -19,6 +19,7 @@ portal, never a real one or a Fire TV Stick.
 |---|---|---|
 | Any tile | hold OK, or Menu | add to or remove from My List / favourites |
 | Live player | Up / Down | change channel |
+| Live player | Left | back to the last channel watched for 5 seconds or more |
 | Any player | Menu (≡) | captions: off, each language, off (remembered) |
 | Movie or episode | Left / Right, OK | seek 10 seconds, pause |
 | Anywhere | Back | previous screen, focus where you left it |
@@ -43,6 +44,8 @@ root; both it and the keystore are ignored by git. Without it the machine's debu
 
 Portal URL, MAC and device IDs are typed on the device and stored encrypted (AES-GCM, Android
 Keystore key). Nothing is built into the app. Logs go through one redacting logger.
+
+"Open into the last channel" is off by default. When on, starting the app plays that channel.
 
 ## Portal URL
 

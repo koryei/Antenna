@@ -71,6 +71,9 @@ fun PlayerScreen(
     onRetry: () -> Unit,
     onZap: (Int) -> Unit,
     onCaptions: () -> Unit,
+    /** Where Left goes, if anywhere. */
+    lastChannelName: String?,
+    onLastChannel: () -> Unit,
 ) {
     val playing = state.playing ?: return
     val live = playing as? Playable.Live
@@ -171,6 +174,11 @@ fun PlayerScreen(
                         }
                         true
                     }
+                    live != null && event.key == Key.DirectionLeft -> {
+                        // On release, so holding the button does not flick between the two.
+                        if (event.type == KeyEventType.KeyUp) onLastChannel()
+                        true
+                    }
                     live != null && zap != 0 -> {
                         if (down) onZap(zap)
                         true
@@ -224,6 +232,7 @@ fun PlayerScreen(
             )
         }
 
+        val lastHint = lastChannelName?.let { "     ◀  $it" }.orEmpty()
         val captionHint = if (state.captions.available) "     ≡  ${state.captions.label}" else ""
 
         if (status is PlayerStatus.Reconnecting) {
@@ -257,7 +266,7 @@ fun PlayerScreen(
                         ProgressLine(now.fraction(), Modifier.width(420.dp).padding(vertical = 2.dp))
                     }
                     if (next != null) Text("Next  ${clockTime(next.start)}  ${next.title}", color = Muted, fontSize = 13.sp, maxLines = 1)
-                    Text(if (busy) "Loading…" else "▲ ▼  Change channel$captionHint", color = Muted, fontSize = 12.sp)
+                    Text(if (busy) "Loading…" else "▲ ▼  Change channel$lastHint$captionHint", color = Muted, fontSize = 12.sp)
                 } else if (playing is Playable.Video) {
                     Text(playing.title.name, fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (playing.episodeName.isNotEmpty()) Text(playing.episodeName, color = Muted, fontSize = 14.sp)

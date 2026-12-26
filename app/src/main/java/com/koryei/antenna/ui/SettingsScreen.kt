@@ -104,6 +104,13 @@ fun SettingsScreen(
             SettingRow(field, settings, Modifier.restorable("field:${field.label}", isDefault = index == 0)) { edit(field) }
         }
         item {
+            ChoiceRow(
+                "Open into the last channel",
+                if (settings.openLastChannel) "On" else "Off",
+                Modifier.restorable("openLast"),
+            ) { onChange { it.copy(openLastChannel = !it.openLastChannel) } }
+        }
+        item {
             // Coming from the fields lands on Save, not on whatever sits nearest the middle.
             val saveFocus = remember { FocusRequester() }
             Row(
@@ -151,6 +158,17 @@ private fun SettingRow(field: Field, settings: PortalSettings, modifier: Modifie
                 Text(field.get(settings).ifEmpty { field.empty }, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 field.help(settings)?.let { Text(it, color = Muted, fontSize = 11.sp) }
             }
+        }
+    }
+}
+
+/** A setting that OK switches, with no dialog. */
+@Composable
+private fun ChoiceRow(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
+    FocusSurface(onClick, modifier.fillMaxWidth(), container = Panel) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 14.sp, modifier = Modifier.width(230.dp))
+            Text(value, color = Muted, fontSize = 14.sp)
         }
     }
 }

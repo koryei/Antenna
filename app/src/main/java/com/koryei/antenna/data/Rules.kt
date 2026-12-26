@@ -1,9 +1,18 @@
 package com.koryei.antenna.data
 
+import com.koryei.antenna.portal.Channel
+
 import com.koryei.antenna.portal.Programme
 
 /** Small decisions kept free of Android so they can be unit tested. */
 object Rules {
+    /** The channel to jump back to: the most recently watched one that is not [current] and still listed. */
+    fun lastChannel(recentIds: List<String>, current: String, channels: List<Channel>): Channel? =
+        recentIds.asSequence()
+            .filter { it != current }
+            .mapNotNull { id -> channels.firstOrNull { it.id == id } }
+            .firstOrNull()
+
     private const val MIN_RESUME_MS = 30_000L
     private const val FINISHED_FRACTION = 0.95
 

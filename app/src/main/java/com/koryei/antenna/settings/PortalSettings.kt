@@ -22,6 +22,7 @@ data class PortalSettings(
     val handshakeParams: String = IdentityDefaults.HANDSHAKE_PARAMS,
     val profileParams: String = IdentityDefaults.PROFILE_PARAMS,
     val createLinkParams: String = IdentityDefaults.CREATE_LINK_PARAMS,
+    val openLastChannel: Boolean = false,
 ) {
     val isComplete: Boolean get() = portalUrl.isNotBlank() && mac.isNotBlank()
 

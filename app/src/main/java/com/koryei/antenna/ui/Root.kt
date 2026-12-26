@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
+import com.koryei.antenna.data.Rules
 import com.koryei.antenna.portal.Kind
 
 @UnstableApi
@@ -22,6 +23,7 @@ import com.koryei.antenna.portal.Kind
 fun AntennaRoot(viewModel: AppViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val catalogue by viewModel.catalogue.collectAsStateWithLifecycle()
+    val recents by viewModel.recents.collectAsStateWithLifecycle()
     // Scroll positions and focus are kept per screen, so Back lands where you left.
     val screens = rememberSaveableStateHolder()
     val focus = remember { FocusMemory() }
@@ -31,9 +33,13 @@ fun AntennaRoot(viewModel: AppViewModel) {
             if (!state.ready) return@Box
             if (state.playing != null) {
                 BackHandler { viewModel.stopPlayback() }
+                val last = (state.playing as? Playable.Live)?.let { live ->
+                    Rules.lastChannel(recents.map { it.channelId }, live.channel.id, catalogue.channels)
+                }
                 PlayerScreen(
                     state, catalogue.liveCategories, viewModel.stream.player,
                     viewModel::retry, viewModel::zap, viewModel.stream::cycleCaptions,
+                    last?.name, viewModel::lastChannel,
                 )
             } else {
                 val route = state.route

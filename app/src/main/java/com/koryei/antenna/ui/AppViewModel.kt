@@ -134,6 +134,9 @@ data class SearchState(
     val searching: Boolean = false,
 )
 
+/** How long a channel must be on to count as watched. */
+private const val WATCHED_MS = 5_000L
+
 @UnstableApi
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AntennaApp
@@ -171,6 +174,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private var client: PortalClient? = null
+    /** Set at launch when the viewer asked for it; cleared as soon as they do anything else. */
+    private var openLastPending = false
     private var connectedWith: PortalSettings? = null
     private var connectJob: Job? = null
     private var playJob: Job? = null
@@ -193,6 +198,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     stack = if (settings.isComplete) listOf(Route.Home) else listOf(Route.Settings),
                 )
             }
+            openLastPending = settings.openLastChannel
             if (settings.isComplete) connect()
         }
     }
@@ -200,6 +206,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // Navigation
 
     fun open(route: Route) {
+        openLastPending = false
         _state.update { current ->
             val stack = when (route) {
                 // Tabs replace each other; Back from any of them returns Home.
@@ -229,7 +236,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun finishSettings() {
         val settings = state.value.settings
         if (!settings.isComplete) return
-        if (connectedWith != settings || state.value.connection is Connection.Failed) connect()
+        // The start-up choice is not a portal detail, so changing it does not reconnect.
+        val changed = connectedWith?.copy(openLastChannel = settings.openLastChannel) != settings
+        if (changed || state.value.connection is Connection.Failed) connect()
         open(Route.Home)
     }
 
@@ -262,12 +271,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val portal = PortalClient(settings, app.http).also { client = it }
         library.adopt("${PortalUrl.normalize(settings.portalUrl)?.load} ${settings.mac}".hashCode().toString())
         portal.connect()
+        if (openLastPending) openLast()
         library.refreshLive(portal)
         _state.update { it.copy(connection = Connection.Online) }
         // Live TV works without these, so a portal with no films is not an error.
         for (kind in listOf(Kind.MOVIE, Kind.SERIES)) attempt("categories") {
             library.refreshCategories(portal, kind)
         }
+    }
+
+    /** Starts the channel watched last time, if the viewer is still waiting on the first screen. */
+    private suspend fun openLast() {
+        openLastPending = false
+        val channels = library.channels.first()
+        val last = Rules.lastChannel(library.recents.first().map { it.channelId }, "", channels) ?: return
+        if (state.value.playing == null && state.value.stack == listOf(Route.Home)) playChannel(last, channels)
     }
 
     // Movies and series
@@ -389,7 +407,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // Playback
 
+    /** Left in the player: back to the channel watched before this one. */
+    fun lastChannel() {
+        val live = state.value.playing as? Playable.Live ?: return
+        val channels = catalogue.value.channels
+        val last = Rules.lastChannel(recents.value.map { it.channelId }, live.channel.id, channels) ?: return
+        playChannel(last, live.zapList.takeIf { list -> list.any { it.id == last.id } } ?: channels)
+    }
+
     fun playChannel(channel: Channel, zapList: List<Channel>, settleMs: Long = 0) {
+        openLastPending = false
         val live = Playable.Live(channel, zapList)
         start(live)
         showGuide(channel.id, settleMs)
@@ -485,7 +512,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         play(url, (playable as? Playable.Video)?.startMs ?: 0)
-        if (playable is Playable.Live) library.markWatched(playable.channel.id)
+        if (playable is Playable.Live) {
+            // Channels passed while zapping, and ones that fail at once, do not count as watched.
+            delay(WATCHED_MS)
+            library.markWatched(playable.channel.id)
+        }
     }
 
     /**
@@ -498,6 +529,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val position = stream.player.currentPosition
         rememberPosition()
         endAttempt()
+        playJob?.cancel()
         if (playing is Playable.Video && position > 0) {
             playing = playing.copy(startMs = position)
             _state.update { it.copy(playing = playing) }
@@ -510,7 +542,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val target = playing
-        playJob?.cancel()
         playJob = viewModelScope.launch {
             val again = awaitRetry(budget, network) { note, offline ->
                 _state.update { it.copy(status = PlayerStatus.Reconnecting(note, offline)) }
