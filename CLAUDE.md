@@ -27,5 +27,9 @@ computer: they say nothing about speed, video or a real television.
   The shapes are final: `drawable/logo.xml` holds them.
 - `fix/review-findings` holds fixes from a code review, ahead of a first try on a real Google TV. It adds a
   plain captions-and-audio card (hold OK in the player), which the Doop design still needs to cover.
+- `fix/review-findings-2`, on top of it, fixes the rest of the review. In the Guide, Back now goes to the
+  categories and a held Up or Down pages; no hint on screen says so, which the Doop design should.
+- To be decided by the owner: the repository's licence (none yet), and a release signing key. Until there
+  is a key, release builds are signed with the build machine's debug key and must not be published.
 - Then: `DESIGN.md`, and a short opening animation with sound built from the mark. It must be skippable,
   never delay loading, and not replay when the app is resumed.

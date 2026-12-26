@@ -35,6 +35,8 @@ The typeface is Archivo, by the Archivo Project Authors, under the SIL Open Font
 | Live player | Up / Down | change channel |
 | Live player | Left | back to the last channel watched for 5 seconds or more |
 | Guide | OK / hold OK, or Menu | watch the channel / add to or remove from My List |
+| Guide | hold Up / Down, or ⏪ ⏩ | move a screen of channels at a time |
+| Guide | Back | up to the categories; again to leave |
 | Any player | hold OK | captions and audio: Up / Down picks, OK changes, Back closes |
 | Any player | Menu (≡) | captions: off, each language, off (remembered) |
 | Any player | hold Menu (≡) | next audio language (remembered) |
@@ -80,7 +82,8 @@ Keystore key). Nothing is built into the app. Logs go through one redacting logg
 ## TV guide
 
 The Guide tab shows channels down and time across, starting from now. Arrows move, OK watches the
-channel, holding OK (or ≡) adds it to My List, and ⏪ ⏩ jump a screen of channels. It shows what the portal's short
+channel, holding OK (or ≡) adds it to My List, holding Up or Down (or ⏪ ⏩) jumps a screen of channels
+at a time, and Back goes up to the categories. It shows what the portal's short
 guide (`get_short_epg`) returns, asks only for the channels on screen, and keeps what it has read.
 
 ## Updates
