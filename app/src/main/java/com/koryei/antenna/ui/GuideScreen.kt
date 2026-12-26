@@ -64,7 +64,8 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 private const val ALL = "*"
-private const val MY_LIST = "saved"
+// Not a category ID any portal would send, so the two cannot collide.
+private const val MY_LIST = ":my-list"
 private val ROW = 42.dp
 private val NAMES = 208.dp
 

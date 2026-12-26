@@ -5,6 +5,7 @@ import com.koryei.antenna.log.Redactor
 import com.koryei.antenna.portal.Kind
 import com.koryei.antenna.portal.PortalClient
 import com.koryei.antenna.portal.PortalException
+import com.koryei.antenna.portal.Season
 import com.koryei.antenna.settings.PortalSettings
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.async
@@ -273,6 +274,28 @@ class PortalClientTest {
         }
         val html = assertThrows(PortalException::class.java) { runBlocking { client().connect() } }
         assertEquals("handshake failed: The portal did not return JSON", html.message)
+    }
+
+    @Test
+    fun `repeated and missing IDs are dropped, since a screen cannot show two alike`() = runBlocking {
+        val items = """[{"id":"1","name":"A","title":"A"},{"id":"1","name":"B","title":"B"},{"id":"","name":"--- SPORTS ---","title":"-"}]"""
+        override = { action, _ ->
+            when (action) {
+                "get_all_channels" -> json("""{"data":$items}""")
+                "get_genres" -> json(items)
+                "get_ordered_list" -> json("""{"total_items":3,"data":$items}""")
+                else -> null
+            }
+        }
+        val client = client()
+        assertEquals(listOf("A"), client.channels().map { it.name })
+        assertEquals(listOf("A"), client.categories(Kind.LIVE).map { it.title })
+        assertEquals(listOf("A"), client.titles(Kind.MOVIE, "*", 1).items.map { it.name })
+        val seasons = client.seasons("8")
+        assertEquals(listOf("A"), seasons.map { it.name })
+        assertEquals(listOf("A"), client.episodes("8", seasons.single()).map { it.name })
+        val numbered = Season("s", "S", "c", listOf(2, 1, 2))
+        assertEquals(listOf("1", "2"), client.episodes("8", numbered).map { it.series })
     }
 
     @Test

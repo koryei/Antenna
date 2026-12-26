@@ -58,3 +58,12 @@ class PortalException(
     val http: Int? = null,
 ) :
     Exception("$action failed: $reason", cause)
+
+/**
+ * The screens tell items apart by ID, and stop the app when two share one. Portals do send repeats,
+ * and dividers such as "--- SPORTS ---" with no ID at all, so only the first of each is kept.
+ */
+inline fun <T> List<T>.distinctById(id: (T) -> String): List<T> {
+    val seen = HashSet<String>()
+    return filter { item -> id(item).let { it.isNotEmpty() && seen.add(it) } }
+}

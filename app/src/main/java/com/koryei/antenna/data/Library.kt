@@ -8,6 +8,7 @@ import com.koryei.antenna.portal.PortalClient
 import com.koryei.antenna.portal.PortalException
 import com.koryei.antenna.portal.Programme
 import com.koryei.antenna.portal.Title
+import com.koryei.antenna.portal.distinctById
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,7 +42,8 @@ class Library(
 
     /** Built away from the screen's thread: a provider can list tens of thousands. */
     val channels: Flow<List<Channel>> =
-        cache.channels().map { rows -> rows.map { it.toChannel() } }.flowOn(Dispatchers.Default)
+        // A list stored by an earlier version may still hold repeats.
+        cache.channels().map { rows -> rows.map { it.toChannel() }.distinctById { it.id } }.flowOn(Dispatchers.Default)
     val saved: Flow<List<SavedRow>> = list(Lists.SAVED, -1, SavedRow.serializer())
     val recents: Flow<List<RecentRow>> = list(Lists.RECENT, RECENT_LIMIT, RecentRow.serializer())
     val progress: Flow<List<ProgressRow>> = list(Lists.PROGRESS, PROGRESS_LIMIT, ProgressRow.serializer())
@@ -112,7 +114,7 @@ class Library(
 
     suspend fun searchChannels(text: String): List<Channel> {
         val match = Rules.ftsQuery(text) ?: return emptyList()
-        return cache.search(match, SEARCH_LIMIT).map { it.toChannel() }
+        return cache.search(match, SEARCH_LIMIT).map { it.toChannel() }.distinctById { it.id }
     }
 
     /** Current and next programme, from the cache when it still covers this moment. */

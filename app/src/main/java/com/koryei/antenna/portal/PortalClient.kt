@@ -92,7 +92,7 @@ class PortalClient(
         val items = js as? JsonArray ?: throw unexpected(action, js)
         return items.filterIsInstance<JsonObject>()
             .map { Category(id = it.text("id"), title = it.text("title")) }
-            .filter { it.id.isNotEmpty() }
+            .distinctById { it.id }
     }
 
     /**
@@ -102,7 +102,7 @@ class PortalClient(
     suspend fun channels(): List<Channel> {
         val items = authorized("itv", "get_all_channels", read = ::readChannels)
         return withContext(Dispatchers.Default) {
-            items.map {
+            items.distinctById { it.id }.map {
                 Channel(
                     id = it.id,
                     number = it.number.toIntOrNull() ?: 0,
@@ -144,7 +144,7 @@ class PortalClient(
         }
         val (items, js) = orderedList(kind, params)
         return TitlePage(
-            items = items.map { title(kind, it) }.filter { it.id.isNotEmpty() },
+            items = items.map { title(kind, it) }.distinctById { it.id },
             page = page,
             total = js.text("total_items").toIntOrNull() ?: items.size,
             pageSize = js.text("max_page_items").toIntOrNull()?.takeIf { it > 0 } ?: items.size.coerceAtLeast(1),
@@ -153,7 +153,7 @@ class PortalClient(
 
     suspend fun seasons(seriesId: String): List<Season> {
         val (items, _) = orderedList(Kind.SERIES, listOf("movie_id" to seriesId, "season_id" to "0", "episode_id" to "0", "p" to "1"))
-        return items.map {
+        return items.distinctById { it.text("id") }.map {
             Season(
                 id = it.text("id"),
                 name = it.text("name"),
@@ -166,7 +166,7 @@ class PortalClient(
     /** Episodes of a season, paging through the portal's list only as far as that one season. */
     suspend fun episodes(seriesId: String, season: Season): List<Episode> {
         if (season.episodeNumbers.isNotEmpty()) {
-            return season.episodeNumbers.sorted().map {
+            return season.episodeNumbers.distinct().sorted().map {
                 Episode(id = "${season.id}:$it", name = "Episode $it", cmd = season.cmd, series = it.toString())
             }
         }
@@ -179,7 +179,7 @@ class PortalClient(
             found += items.map { Episode(it.text("id"), it.text("name"), it.text("cmd"), series = "") }
             if (items.isEmpty() || found.size >= (js.text("total_items").toIntOrNull() ?: 0)) break
         }
-        return found
+        return found.distinctById { it.id }
     }
 
     /** For portals that keep the playable command on a file list under a movie or episode. */
