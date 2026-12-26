@@ -25,5 +25,7 @@ computer: they say nothing about speed, video or a real television.
 - Decided: the logo, a circle cut in four with one square corner, and the lowercase name beside it. Off-white
   `#ECEDEF` on near-black `#0A0A0B`, no other colour. It is in the top bar, the launcher icon and the TV banner.
   The shapes are final: `drawable/logo.xml` holds them.
+- `fix/review-findings` holds fixes from a code review, ahead of a first try on a real Google TV. It adds a
+  plain captions-and-audio card (hold OK in the player), which the Doop design still needs to cover.
 - Then: `DESIGN.md`, and a short opening animation with sound built from the mark. It must be skippable,
   never delay loading, and not replay when the app is resumed.
