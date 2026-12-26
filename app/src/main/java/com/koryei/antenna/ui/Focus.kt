@@ -25,17 +25,33 @@ class FocusMemory {
      */
     private var pressed = false
 
+    /** A screen whose content is arriving, until the element meant to have focus takes it or a button is pressed. */
+    private var startingOver: String? = null
+
     fun buttonPressed() {
         pressed = true
+        startingOver = null
+    }
+
+    /**
+     * What has focus on [screen] is about to be replaced, as when "Try again" is pressed. The screen's
+     * next default should take focus, as on a first visit.
+     */
+    fun startOver(screen: String) {
+        last.remove(screen)
+        restored.remove(screen)
+        startingOver = screen
     }
 
     fun enter(screen: String) {
         restored.remove(screen)
         fallback = null
+        // What had focus on the last screen is gone, and where the system drops it meanwhile is not a choice.
+        startingOver = screen
     }
 
     fun record(screen: String, key: String) {
-        if (!pressed) return
+        if (!pressed || startingOver == screen) return
         last[screen] = key
         restored.add(screen)
     }
@@ -54,7 +70,10 @@ class FocusMemory {
         if (screen in restored) return false
         val wanted = last[screen]
         val claim = if (wanted == null) isDefault else wanted == key
-        if (claim) restored.add(screen)
+        if (claim) {
+            restored.add(screen)
+            startingOver = null
+        }
         return claim
     }
 }

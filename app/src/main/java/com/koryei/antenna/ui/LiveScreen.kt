@@ -36,7 +36,8 @@ fun LiveScreen(viewModel: AppViewModel, state: AppState, categoryId: String) {
     CompositionLocalProvider(LocalSpotlight provides spotlight) {
         BrowsePage(spotlight.spot ?: first?.let { Spot.Live(it) }, state, catalogue.liveCategories) {
             items(rows, key = { it.first.id }) { (category, channels) ->
-                ChannelShelf(category.title, "live${category.id}", channels, viewModel, state)
+                val top = category.id == rows.first().first.id
+                ChannelShelf(category.title, "live${category.id}", channels, viewModel, state, startsHere = top)
             }
         }
     }

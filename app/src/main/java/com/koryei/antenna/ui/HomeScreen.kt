@@ -188,6 +188,8 @@ fun ChannelShelf(
     viewModel: AppViewModel,
     state: AppState,
     startPadding: androidx.compose.ui.unit.Dp = SideMargin,
+    /** Whether the first channel is where focus starts on the screen. */
+    startsHere: Boolean = false,
     onFocused: (Channel) -> Unit = {},
 ) {
     Shelf(title, startPadding = startPadding) { focusedAt ->
@@ -201,7 +203,7 @@ fun ChannelShelf(
                     viewModel.showGuide(channel.id)
                     onFocused(channel)
                 },
-                modifier = Modifier.restorable("$row:${channel.id}"),
+                modifier = Modifier.restorable("$row:${channel.id}", isDefault = startsHere && index == 0),
             )
         }
     }
@@ -210,6 +212,12 @@ fun ChannelShelf(
 /** Shown in place of content before the first channel list has arrived. */
 @Composable
 fun ConnectionNotice(connection: Connection, onRetry: () -> Unit, onSettings: () -> Unit) {
+    val memory = LocalFocusMemory.current
+    val screen = LocalScreenKey.current
+    fun retry() {
+        memory.startOver(screen)
+        onRetry()
+    }
     Box(Modifier.fillMaxSize().padding(horizontal = SideMargin, vertical = 40.dp), contentAlignment = Alignment.TopCenter) {
         GlassBox(Modifier.width(640.dp), radius = 28.dp) {
             Column(
@@ -225,7 +233,7 @@ fun ConnectionNotice(connection: Connection, onRetry: () -> Unit, onSettings: ()
                     }
                     GlideGroup {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PillButton("Try again", onRetry, Modifier.restorable("notice:retry", true), icon = R.drawable.ic_replay)
+                            PillButton("Try again", ::retry, Modifier.restorable("notice:retry", true), icon = R.drawable.ic_replay)
                             PillButton("Settings", onSettings, Modifier.restorable("notice:settings"))
                         }
                     }
@@ -238,7 +246,7 @@ fun ConnectionNotice(connection: Connection, onRetry: () -> Unit, onSettings: ()
                 } else {
                     Text("No channels yet", style = TitleType, textAlign = TextAlign.Center)
                     Text("The portal returned an empty list.", color = Muted, style = BodyType)
-                    PillButton("Reload", onRetry, Modifier.restorable("notice:retry", true), icon = R.drawable.ic_replay)
+                    PillButton("Reload", ::retry, Modifier.restorable("notice:retry", true), icon = R.drawable.ic_replay)
                 }
             }
         }
