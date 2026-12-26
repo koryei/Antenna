@@ -80,6 +80,18 @@ android {
     }
 }
 
+// A debug-signed release cannot be updated by a properly signed one, so it must not go out unnoticed.
+if (keystoreProps.isEmpty()) {
+    tasks.matching { it.name == "packageRelease" }.configureEach {
+        doLast {
+            logger.warn(
+                "WARNING: this release APK is signed with this machine's debug key. It is for testing only. " +
+                    "Do not publish it: add keystore.properties first (see README).",
+            )
+        }
+    }
+}
+
 // The database's shape at every version, kept in git so upgrades can be tested.
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")

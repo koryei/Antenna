@@ -51,7 +51,9 @@ Needs JDK 17+ and the Android SDK with platform 37.1.
 
 The APK is `app/build/outputs/apk/release/app-release.apk`. To sign with a stable key, put a
 `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the project
-root; both it and the keystore are ignored by git. Without it the machine's debug key is used.
+root; both it and the keystore are ignored by git. Without it the machine's debug key is used, and the
+build warns you: such an APK is for testing, and must not be published, because no update signed with
+your own key could be installed over it.
 
 ## Pictures of the screens
 
