@@ -50,6 +50,9 @@ sealed interface PlayerStatus {
 
     /** Trying again by itself. [offline] while there is no network to try with. */
     data class Reconnecting(val message: String, val offline: Boolean) : PlayerStatus
+
+    /** An episode ended. [seconds] until the next starts by itself, or null to wait for OK. */
+    data class UpNext(val name: String, val seconds: Int?) : PlayerStatus
 }
 
 private const val PICTURE_TIMEOUT_MS = 8_000L
@@ -98,12 +101,17 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
     var onStatus: (PlayerStatus) -> Unit = {}
     var onAudioWarning: (String) -> Unit = {}
     var onCaptions: (CaptionState) -> Unit = {}
+    var onAudio: (AudioState) -> Unit = {}
 
     private var currentUrl: String? = null
     private var startMs = 0L
     private var triedHls = false
 
     init {
+        captionPreference.audioLanguage.ifEmpty { null }?.let { language ->
+            player.trackSelectionParameters =
+                player.trackSelectionParameters.buildUpon().setPreferredAudioLanguage(language).build()
+        }
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (currentUrl == null) return
@@ -123,6 +131,7 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
             override fun onTracksChanged(tracks: Tracks) {
                 report(tracks)
                 findCaptions(tracks)
+                reportAudio(tracks)
             }
         })
     }
@@ -136,6 +145,33 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
             if (on) captions[index].language?.let { captionPreference.language = it }
         }
         applyCaptions()
+    }
+
+    /** The next audio track. Its language is preferred from then on. */
+    fun cycleAudio() {
+        val tracks = audioTracks(player.currentTracks)
+        if (tracks.size < 2) {
+            reportAudio(player.currentTracks)
+            return
+        }
+        val (next, _) = tracks[(tracks.indexOfFirst { it.first.selected } + 1) % tracks.size]
+        val parameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .addOverride(TrackSelectionOverride(next.group, next.index))
+        next.language?.let {
+            captionPreference.audioLanguage = it
+            parameters.setPreferredAudioLanguage(it)
+        }
+        player.trackSelectionParameters = parameters.build()
+        // The player reports the change later; the name is wanted now.
+        onAudio(AudioState(true, audioNames(tracks.map { it.first.language to it.second })[tracks.indexOfFirst { it.first == next }]))
+    }
+
+    private fun reportAudio(tracks: Tracks) {
+        val found = audioTracks(tracks)
+        val playing = found.indexOfFirst { it.first.selected }
+        val names = audioNames(found.map { it.first.language to it.second })
+        onAudio(AudioState(found.size > 1, names.getOrNull(playing).orEmpty()))
     }
 
     private fun preferredLanguage() = captionPreference.language.ifEmpty { portalLanguage }
@@ -182,6 +218,10 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
         captions = emptyList()
         caption = 0
         onCaptions(CaptionState())
+        onAudio(AudioState())
+        // A choice of track belongs to one stream; the preferred language carries over.
+        player.trackSelectionParameters =
+            player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
         player.stop()
         player.clearMediaItems()
     }

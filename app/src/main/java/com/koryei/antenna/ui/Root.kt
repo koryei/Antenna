@@ -40,6 +40,7 @@ fun AntennaRoot(viewModel: AppViewModel) {
                     state, catalogue.liveCategories, viewModel.stream.player,
                     viewModel::retry, viewModel::zap, viewModel.stream::cycleCaptions,
                     last?.name, viewModel::lastChannel,
+                    viewModel.stream::cycleAudio, viewModel::playNext, viewModel::viewerPresent,
                 )
             } else {
                 val route = state.route

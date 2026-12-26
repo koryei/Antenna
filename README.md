@@ -21,6 +21,8 @@ portal, never a real one or a Fire TV Stick.
 | Live player | Up / Down | change channel |
 | Live player | Left | back to the last channel watched for 5 seconds or more |
 | Any player | Menu (≡) | captions: off, each language, off (remembered) |
+| Any player | hold Menu (≡) | next audio language (remembered) |
+| Next episode countdown | OK / Back | play it now / stop |
 | Movie or episode | Left / Right, OK | seek 10 seconds, pause |
 | Anywhere | Back | previous screen, focus where you left it |
 
@@ -103,6 +105,12 @@ after 60 s of steady play) and never asks for more than 6 links on its own in 10
 It does not retry a refusal: any portal refusal, a stream status of 401, 403, 429, 456, 458, 509 or
 another unexpected 4xx, or an error a new link cannot fix, such as a missing decoder. A paused film
 waits for OK.
+
+## Next episode
+
+When an episode ends a 10-second countdown starts the next one, moving on to the next season when
+needed. The link is requested only when it starts. After three in a row with no button pressed, it
+asks "Still watching?" and waits.
 
 ## Captions
 

@@ -7,6 +7,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
+import com.koryei.antenna.portal.Episode
+import com.koryei.antenna.player.audioNames
+import com.koryei.antenna.data.Episodes
 import com.koryei.antenna.portal.Channel
 
 class RulesTest {
@@ -74,5 +78,30 @@ class RulesTest {
         // A channel the portal has since dropped is passed over.
         assertEquals("1", last("3", "9", "1"))
         assertNull(last("1", "1"))
+    }
+
+    @Test
+    fun episodesAreOrderedByNumberWhenEveryOneHasItsOwn() {
+        fun episode(id: String, name: String, series: String = "") = Episode(id, name, "", series)
+        val newestFirst = listOf(episode("9", "S01E03"), episode("8", "S01E02"), episode("7", "Episode 1"))
+        assertEquals(listOf("7", "8", "9"), Episodes.ordered(newestFirst).map { it.id })
+
+        // No numbers, or the same one twice: the portal's order is all there is.
+        val unclear = listOf(episode("b", "The Return"), episode("a", "Pilot"))
+        assertEquals(listOf("b", "a"), Episodes.ordered(unclear).map { it.id })
+
+        assertTrue(Episodes.matches(episode("5:2", "Episode 2", "2"), "2", "2"))
+        assertTrue(Episodes.matches(episode("42", "Pilot"), "42", ""))
+        assertFalse(Episodes.matches(episode("43", "Pilot"), "42", ""))
+    }
+
+    @Test
+    fun audioTracksAreNamedSoTheyCanBeToldApart() {
+        fun names(vararg tracks: Pair<String?, Int>) = audioNames(tracks.toList(), Locale.ENGLISH)
+
+        assertEquals(listOf("English", "French"), names("en" to 2, "fr" to 2))
+        assertEquals(listOf("English stereo", "English 5.1"), names("en" to 2, "en" to 6))
+        assertEquals(listOf("Track 1", "Track 2"), names(null to 2, "und" to 2))
+        assertEquals(listOf("English stereo (1)", "English stereo (2)"), names("en" to 2, "en" to 2))
     }
 }

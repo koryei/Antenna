@@ -46,7 +46,7 @@ fun captionTracks(tracks: Tracks, preferred: String): List<CaptionTrack> {
         .sortedBy { track -> track.language?.let { Locale(it).language } != wanted }
 }
 
-/** Whether captions are on, and in which language, kept between channels and launches. */
+/** The viewer's caption and audio choices, kept between channels and launches. */
 class CaptionPreference(context: Context) {
     private val prefs = context.getSharedPreferences("captions", Context.MODE_PRIVATE)
     private val system = context.getSystemService(Context.CAPTIONING_SERVICE) as? CaptioningManager
@@ -59,4 +59,8 @@ class CaptionPreference(context: Context) {
     var language: String
         get() = prefs.getString("language", "").orEmpty()
         set(value) = prefs.edit().putString("language", value).apply()
+
+    var audioLanguage: String
+        get() = prefs.getString("audio", "").orEmpty()
+        set(value) = prefs.edit().putString("audio", value).apply()
 }

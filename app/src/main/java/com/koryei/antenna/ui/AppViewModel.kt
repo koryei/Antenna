@@ -10,6 +10,7 @@ import androidx.media3.common.util.UnstableApi
 import com.koryei.antenna.AntennaApp
 import com.koryei.antenna.data.CheckLine
 import com.koryei.antenna.data.ConnectionCheck
+import com.koryei.antenna.data.Episodes
 import com.koryei.antenna.data.Fault
 import com.koryei.antenna.data.Faults
 import com.koryei.antenna.data.ProgressRow
@@ -21,6 +22,7 @@ import com.koryei.antenna.log.AppLog
 import com.koryei.antenna.net.awaitNetwork
 import com.koryei.antenna.net.isOnline
 import com.koryei.antenna.net.localAddress
+import com.koryei.antenna.player.AudioState
 import com.koryei.antenna.player.CaptionState
 import com.koryei.antenna.player.PlayerStatus
 import com.koryei.antenna.player.StreamPlayer
@@ -109,6 +111,7 @@ data class AppState(
     val audioWarning: String? = null,
     val nowNext: Pair<Programme?, Programme?> = null to null,
     val captions: CaptionState = CaptionState(),
+    val audio: AudioState = AudioState(),
 ) {
     val route: Route get() = stack.last()
 }
@@ -152,6 +155,9 @@ data class SearchState(
 
 /** How long a channel must be on to count as watched. */
 private const val WATCHED_MS = 5_000L
+
+private const val COUNTDOWN_SECONDS = 10
+private const val MAX_UNATTENDED = 3
 
 /** How long a phone setup code stays good. */
 private const val PHONE_SETUP_MS = 10 * 60_000L
@@ -198,6 +204,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         stream.onStatus = ::onPlayerStatus
         stream.onAudioWarning = { warning -> _state.update { it.copy(audioWarning = warning) } }
         stream.onCaptions = { captions -> _state.update { it.copy(captions = captions) } }
+        stream.onAudio = { audio -> _state.update { it.copy(audio = audio) } }
     }
 
     private var client: PortalClient? = null
@@ -211,6 +218,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var seriesJob: Job? = null
     private var steadyJob: Job? = null
+    private var upNext: Playable.Video? = null
+    /** Episodes started by the countdown since a button was last pressed. */
+    private var unattended = 0
     private val budget = RetryBudget(SystemClock::elapsedRealtime)
     private val network: suspend () -> Unit = { awaitNetwork(app) }
     private val shelfRequests = Semaphore(2)
@@ -422,19 +432,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _series.value = SeriesState(seriesId = title.id)
         val portal = client ?: return
         seriesJob = viewModelScope.launch {
-            attempt("seasons") {
-                // Some portals list a show under movies with its episode numbers on the item.
-                portal.seasons(title.id).ifEmpty {
-                    if (title.episodeNumbers.isEmpty()) emptyList()
-                    else listOf(Season(title.id, "Episodes", title.cmd, title.episodeNumbers))
-                }
-            }.onSuccess { seasons ->
+            attempt("seasons") { seasonsOf(portal, title) }.onSuccess { seasons ->
                 _series.update { it.copy(seasons = seasons) }
                 val lastSeason = progress.value.firstOrNull { it.titleId == title.id }?.seasonId
                 selectSeason(seasons.indexOfFirst { it.id == lastSeason }.coerceAtLeast(0))
             }.onFailure { error -> _series.update { it.copy(error = error.message) } }
         }
     }
+
+    /** Some portals list a show under movies with its episode numbers on the item. */
+    private suspend fun seasonsOf(portal: PortalClient, title: Title): List<Season> =
+        portal.seasons(title.id).ifEmpty {
+            if (title.episodeNumbers.isEmpty()) emptyList()
+            else listOf(Season(title.id, "Episodes", title.cmd, title.episodeNumbers))
+        }
 
     fun selectSeason(index: Int) {
         val portal = client ?: return
@@ -541,11 +552,71 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         playVideo(Playable.Video(title, "", title.cmd, "", "", "", if (fromStart) 0 else position))
     }
 
-    fun playEpisode(title: Title, season: Season, episode: Episode) {
+    fun playEpisode(title: Title, season: Season, episode: Episode) = playVideo(episodeVideo(title, season, episode))
+
+    private fun episodeVideo(title: Title, season: Season, episode: Episode): Playable.Video {
         val key = videoKey(title, season.id, episode.series.ifEmpty { episode.id })
         val position = progress.value.firstOrNull { it.key == key }?.positionMs ?: 0
         val name = "${season.name} · ${episode.name}"
-        playVideo(Playable.Video(title, name, episode.cmd, episode.series, season.id, episode.id, position))
+        return Playable.Video(title, name, episode.cmd, episode.series, season.id, episode.id, position)
+    }
+
+    /** The episode after [finished], in this season or the first of the next. */
+    private suspend fun episodeAfter(finished: Playable.Video): Playable.Video? {
+        val portal = client ?: return null
+        val title = finished.title
+        return attempt("next episode") {
+            val seasons = seasonsOf(portal, title)
+            val at = seasons.indexOfFirst { it.id == finished.seasonId }
+            if (at < 0) return@attempt null
+            val here = Episodes.ordered(portal.episodes(title.id, seasons[at]))
+            val playing = here.indexOfFirst { Episodes.matches(it, finished.episodeId, finished.series) }
+            if (playing < 0) return@attempt null
+            here.getOrNull(playing + 1)?.let { return@attempt episodeVideo(title, seasons[at], it) }
+            val season = seasons.getOrNull(at + 1) ?: return@attempt null
+            Episodes.ordered(portal.episodes(title.id, season)).firstOrNull()
+                ?.let { episodeVideo(title, season, it) }
+        }.getOrNull()
+    }
+
+    /** Counts down to the next episode. No link is asked for until it starts. */
+    private fun offerNext(finished: Playable.Video) {
+        rememberPosition()
+        endAttempt()
+        playJob?.cancel()
+        upNext = null
+        _state.update { it.copy(status = PlayerStatus.Loading) }
+        playJob = viewModelScope.launch {
+            val next = episodeAfter(finished)
+            if (next == null) {
+                stopPlayback()
+                return@launch
+            }
+            upNext = next
+            if (unattended >= MAX_UNATTENDED) {
+                // Nobody has touched the remote for a while: wait rather than keep streaming.
+                _state.update { it.copy(status = PlayerStatus.UpNext(next.episodeName, null)) }
+                return@launch
+            }
+            for (seconds in COUNTDOWN_SECONDS downTo 1) {
+                _state.update { it.copy(status = PlayerStatus.UpNext(next.episodeName, seconds)) }
+                delay(1_000)
+            }
+            unattended++
+            playVideo(next)
+        }
+    }
+
+    /** OK during the countdown. */
+    fun playNext() {
+        val next = upNext ?: return
+        upNext = null
+        playVideo(next)
+    }
+
+    /** Any button in the player. */
+    fun viewerPresent() {
+        unattended = 0
     }
 
     fun resume(row: ProgressRow) {
@@ -568,6 +639,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         rememberPosition()
         playJob?.cancel()
         endAttempt()
+        unattended = 0
         _state.update { it.copy(playing = null, audioWarning = null) }
     }
 
@@ -691,11 +763,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (status != PlayerStatus.Playing) steadyJob?.cancel()
         when (status) {
             is PlayerStatus.Failed -> recover(status.fault)
-            PlayerStatus.Ended -> if (state.value.playing is Playable.Video) {
-                stopPlayback()
-            } else {
-                AppLog.w("playback ended: the server closed the stream")
-                recover(Fault.Dropped("The stream ended"))
+            PlayerStatus.Ended -> when (val playing = state.value.playing) {
+                is Playable.Video -> if (playing.title.kind == Kind.SERIES) offerNext(playing) else stopPlayback()
+                is Playable.Live -> {
+                    AppLog.w("playback ended: the server closed the stream")
+                    recover(Fault.Dropped("The stream ended"))
+                }
+                null -> Unit
             }
             PlayerStatus.Playing -> {
                 _state.update { it.copy(status = status) }

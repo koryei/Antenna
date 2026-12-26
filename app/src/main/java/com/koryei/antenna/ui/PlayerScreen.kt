@@ -52,6 +52,7 @@ import com.koryei.antenna.portal.Category
 import kotlinx.coroutines.delay
 
 private const val SEEK_MS = 10_000L
+private const val LONG_PRESS_MS = 600L
 
 /** The see-through top of the information panel, which captions may sit in. */
 private val PANEL_FADE = 70.dp
@@ -74,6 +75,9 @@ fun PlayerScreen(
     /** Where Left goes, if anywhere. */
     lastChannelName: String?,
     onLastChannel: () -> Unit,
+    onAudio: () -> Unit,
+    onPlayNext: () -> Unit,
+    onViewerPresent: () -> Unit,
 ) {
     val playing = state.playing ?: return
     val live = playing as? Playable.Live
@@ -83,15 +87,21 @@ fun PlayerScreen(
     var paused by remember { mutableStateOf(false) }
     var position by remember { mutableStateOf(0L) }
     var length by remember { mutableStateOf(0L) }
-    var captionPresses by remember { mutableIntStateOf(0) }
-    var captionNotice by remember { mutableStateOf(false) }
+    var noticePresses by remember { mutableIntStateOf(0) }
+    var noticeShown by remember { mutableStateOf(false) }
+    var audioNotice by remember { mutableStateOf(false) }
+    var menuHeld by remember { mutableStateOf(false) }
     var panelHeight by remember { mutableIntStateOf(0) }
     val status = state.status
     val failed = status is PlayerStatus.Failed
     val offline = (status as? PlayerStatus.Reconnecting)?.offline == true
     val busy = status == PlayerStatus.Loading || status is PlayerStatus.Reconnecting
+    val upNext = status as? PlayerStatus.UpNext
+    val asking = upNext != null && upNext.seconds == null
 
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // A pause belongs to the episode that ended, not to the one after it.
+    LaunchedEffect(upNext != null) { if (upNext != null) paused = false }
     LaunchedEffect(playing, status, touches, paused) {
         showInfo = true
         if (status == PlayerStatus.Playing && !paused) {
@@ -99,12 +109,12 @@ fun PlayerScreen(
             showInfo = false
         }
     }
-    // A small note at the top answers the captions button, leaving the captions themselves in view.
-    LaunchedEffect(captionPresses) {
-        if (captionPresses > 0) {
-            captionNotice = true
+    // A small note at the top answers the captions and audio buttons, leaving the captions in view.
+    LaunchedEffect(noticePresses) {
+        if (noticePresses > 0) {
+            noticeShown = true
             delay(2_500)
-            captionNotice = false
+            noticeShown = false
         }
     }
     if (live == null && showInfo) {
@@ -118,9 +128,15 @@ fun PlayerScreen(
     }
 
     val view = LocalView.current
-    DisposableEffect(failed, paused, offline) {
-        view.keepScreenOn = !failed && !paused && !offline
+    DisposableEffect(failed, paused, offline, asking) {
+        view.keepScreenOn = !failed && !paused && !offline && !asking
         onDispose { view.keepScreenOn = false }
+    }
+
+    fun changeAudio() {
+        onAudio()
+        audioNotice = true
+        noticePresses++
     }
 
     fun togglePause() {
@@ -153,18 +169,36 @@ fun PlayerScreen(
                     Key.DirectionRight, Key.MediaFastForward -> SEEK_MS
                     else -> 0L
                 }
+                if (down) onViewerPresent()
                 when {
+                    // A press changes captions; holding it changes the audio language.
                     event.key == Key.Menu || event.key == Key.Captions -> {
-                        // On release, so holding the button does not race through the choices.
-                        if (event.type == KeyEventType.KeyUp) {
-                            onCaptions()
-                            captionPresses++
+                        val press = event.nativeKeyEvent
+                        if (down && press.repeatCount > 0 && !menuHeld) {
+                            menuHeld = true
+                            changeAudio()
+                        } else if (event.type == KeyEventType.KeyUp) {
+                            // Acted on at release otherwise, so a held button does not race through choices.
+                            if (!menuHeld && press.eventTime - press.downTime >= LONG_PRESS_MS) {
+                                changeAudio()
+                            } else if (!menuHeld) {
+                                onCaptions()
+                                audioNotice = false
+                                noticePresses++
+                            }
+                            menuHeld = false
                         }
+                        true
+                    }
+                    event.key == Key.MediaAudioTrack -> {
+                        if (event.type == KeyEventType.KeyUp) changeAudio()
                         true
                     }
                     select -> {
                         if (event.type == KeyEventType.KeyUp) {
-                            if (failed) {
+                            if (upNext != null) {
+                                onPlayNext()
+                            } else if (failed) {
                                 paused = false
                                 onRetry()
                             } else if (live == null) {
@@ -183,6 +217,12 @@ fun PlayerScreen(
                         if (down) onZap(zap)
                         true
                     }
+                    // Nothing is loaded during the countdown: Play means "now", and there is nothing to seek.
+                    upNext != null && event.key == Key.MediaPlayPause -> {
+                        if (down) onPlayNext()
+                        true
+                    }
+                    upNext != null && step != 0L -> true
                     live == null && step != 0L -> {
                         if (down) {
                             seek(step)
@@ -219,9 +259,9 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (captionNotice) {
+        if (noticeShown) {
             Text(
-                state.captions.label,
+                if (audioNotice) state.audio.label else state.captions.label,
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 27.dp)
@@ -233,8 +273,16 @@ fun PlayerScreen(
         }
 
         val lastHint = lastChannelName?.let { "     ◀  $it" }.orEmpty()
-        val captionHint = if (state.captions.available) "     ≡  ${state.captions.label}" else ""
+        val captionHint = (if (state.captions.available) "     ≡  ${state.captions.label}" else "") +
+            (if (state.audio.available) "     Hold ≡  ${state.audio.label}" else "")
 
+        if (upNext != null) {
+            Column(Modifier.align(Alignment.Center).padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (asking) "Still watching?" else "Next episode in ${upNext.seconds}", color = Muted, fontSize = 16.sp)
+                Text(upNext.name, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 10.dp))
+                Text(if (asking) "Press OK to play it, or Back to stop" else "OK to play now, Back to stop", color = Muted)
+            }
+        }
         if (status is PlayerStatus.Reconnecting) {
             Text(status.message, Modifier.align(Alignment.Center).padding(48.dp), fontSize = 22.sp)
         }
@@ -245,7 +293,7 @@ fun PlayerScreen(
             }
         }
 
-        if (showInfo || state.audioWarning != null) {
+        if ((showInfo || state.audioWarning != null) && upNext == null) {
             Column(
                 Modifier
                     .align(Alignment.BottomStart)
