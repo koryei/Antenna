@@ -577,7 +577,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val result = attempt("episodes") { portal.episodes(current.seriesId, season) }
             _series.update {
                 if (it.seriesId != current.seriesId || it.selected != index) it
-                else it.copy(episodes = result.getOrNull(), error = result.exceptionOrNull()?.message)
+                // Listed in the order they will play, whatever order the portal sent them in.
+                else it.copy(episodes = result.getOrNull()?.let(Episodes::ordered), error = result.exceptionOrNull()?.message)
             }
         }
     }

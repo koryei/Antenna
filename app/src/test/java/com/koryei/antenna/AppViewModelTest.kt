@@ -55,8 +55,12 @@ class AppViewModelTest {
                     "get_profile" -> """{"status":0}"""
                     "get_genres", "get_categories" -> "[]"
                     "get_all_channels" -> if (channelsFail) return MockResponse(code = 502) else """{"data":[]}"""
-                    "get_ordered_list" ->
-                        if (listsFail) return MockResponse(code = 500) else """{"data":[],"total_items":0}"""
+                    "get_ordered_list" -> when {
+                        listsFail -> return MockResponse(code = 500)
+                        request.url.queryParameter("type") != "series" -> """{"data":[],"total_items":0}"""
+                        request.url.queryParameter("season_id") == "0" -> """{"data":[{"id":"8:1","name":"Season 1"}]}"""
+                        else -> """{"data":[{"id":"b","name":"Episode 2"},{"id":"a","name":"Episode 1"}]}"""
+                    }
                     "create_link" -> return MockResponse(code = 502)
                     else -> return MockResponse(code = 404)
                 }
@@ -104,6 +108,13 @@ class AppViewModelTest {
         waitUntil { viewModel.state.value.connection == Connection.Online }
 
         assertEquals(null, viewModel.shelves.value[key])
+    }
+
+    @Test
+    fun episodesAreListedInTheOrderTheyPlay() {
+        viewModel.open(Route.Details(Title(id = "8", kind = Kind.SERIES, name = "Show")))
+        waitUntil { viewModel.series.value.episodes != null }
+        assertEquals(listOf("a", "b"), viewModel.series.value.episodes!!.map { it.id })
     }
 
     @Test
