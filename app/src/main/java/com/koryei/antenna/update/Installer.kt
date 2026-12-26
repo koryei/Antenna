@@ -15,9 +15,13 @@ class UpdatePreference(context: Context) {
         get() = prefs.getBoolean("enabled", true)
         set(value) = prefs.edit().putBoolean("enabled", value).apply()
 
+    /** Zero asks at the next chance. */
     var nextAsk: Long
         get() = prefs.getLong("nextAsk", 0)
         set(value) = prefs.edit().putLong("nextAsk", value).apply()
+
+    /** False on a new install, until a first time to ask has been set. */
+    val scheduled: Boolean get() = prefs.contains("nextAsk")
 
     var skipped: String
         get() = prefs.getString("skipped", "").orEmpty()

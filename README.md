@@ -85,7 +85,7 @@ guide (`get_short_epg`) returns, asks only for the channels on screen, and keeps
 
 ## Updates
 
-About once a week the app asks whether to check for a new version; nothing is requested until you say
+About once a week, starting a week after it is installed, the app asks whether to check for a new version; nothing is requested until you say
 yes. If there is one you can choose **Update**, **Later**, **Skip this version** or **Turn off**.
 Settings has the on/off switch and **Update now**.
 

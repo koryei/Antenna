@@ -632,6 +632,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Asks whether to check, if it is time to. Nothing is sent until the viewer says so. */
     fun offerUpdateCheck() {
         if (_update.value != UpdateState.Hidden || !updatePreference.enabled) return
+        // Not the first thing a new viewer meets: a fresh install is as new as it will be for a while.
+        if (!updatePreference.scheduled) updatePreference.nextAsk = System.currentTimeMillis() + ASK_AFTER_CHECK_MS
         if (System.currentTimeMillis() < updatePreference.nextAsk) return
         _update.value = UpdateState.AskCheck
     }

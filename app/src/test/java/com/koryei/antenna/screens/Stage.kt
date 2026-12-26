@@ -88,7 +88,7 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
     fun signIn(lived: Boolean = true, askAboutUpdates: Boolean = false) = runBlocking {
         val settings = settings()
         app.settingsStore.updateData { settings }
-        if (!askAboutUpdates) UpdatePreference(app).nextAsk = Long.MAX_VALUE
+        UpdatePreference(app).nextAsk = if (askAboutUpdates) 0 else Long.MAX_VALUE
         if (!lived) return@runBlocking
         val library = app.library
         library.adopt("${PortalUrl.normalize(settings.portalUrl)?.load} ${settings.mac}".hashCode().toString())

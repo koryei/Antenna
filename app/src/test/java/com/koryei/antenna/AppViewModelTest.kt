@@ -14,6 +14,7 @@ import com.koryei.antenna.ui.AppViewModel
 import com.koryei.antenna.ui.Connection
 import com.koryei.antenna.ui.Playable
 import com.koryei.antenna.ui.Route
+import com.koryei.antenna.ui.UpdateState
 import com.koryei.antenna.ui.videoKey
 import java.util.concurrent.CopyOnWriteArrayList
 import mockwebserver3.Dispatcher
@@ -129,6 +130,17 @@ class AppViewModelTest {
         val playing = viewModel.state.value.playing as Playable.Video
         assertEquals("8:1:4", playing.episodeId)
         assertEquals(key, playing.key)
+    }
+
+    @Test
+    fun aNewInstallIsNotAskedAboutUpdatesStraightAway() {
+        viewModel.offerUpdateCheck()
+        assertEquals(UpdateState.Hidden, viewModel.update.value)
+
+        // Switching checks on in Settings still asks at the next chance.
+        viewModel.setUpdateChecks(true)
+        viewModel.offerUpdateCheck()
+        assertEquals(UpdateState.AskCheck, viewModel.update.value)
     }
 
     @Test
