@@ -434,6 +434,13 @@ class PortalClientTest {
     }
 
     @Test
+    fun `a reply too large to hold is refused`() {
+        override = { action, _ -> if (action == "handshake") MockResponse(body = "x".repeat(9 * 1024 * 1024)) else null }
+        val error = assertThrows(PortalException::class.java) { runBlocking { client().connect() } }
+        assertEquals("handshake failed: The reply is too large", error.message)
+    }
+
+    @Test
     fun `reads the short guide with either kind of time`() = runBlocking {
         override = { action, _ ->
             if (action != "get_short_epg") null

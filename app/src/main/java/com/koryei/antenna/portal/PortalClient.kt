@@ -76,6 +76,8 @@ class PortalClient(
         val SEASON_NUMBER = Regex("""(?i)(?:season|\bs)\s*(\d+)""")
         val FIRST_NUMBER = Regex("""\d+""")
         val BOM = "efbbbf".decodeHex()
+        /** Bytes. Far more than any reply read whole; the channel list is decoded as it arrives. */
+        const val LARGEST_REPLY = 8L * 1024 * 1024
         /** Bytes. A channel list is far longer than this. */
         const val SHORT_REPLY = 4_096L
         /** Actions that always answer with data while the token is good. */
@@ -394,6 +396,8 @@ class PortalClient(
     /** A whole reply at once, for the small ones. */
     private fun readJson(action: String, body: BufferedSource): JsonElement {
         skipPadding(body)
+        // A wrong address can answer with a video or a download, which would not fit in memory.
+        if (body.request(LARGEST_REPLY + 1)) throw PortalException(action, "The reply is too large")
         val text = body.readUtf8().trim()
         refusal(text)
         val root = try {
