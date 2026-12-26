@@ -8,8 +8,11 @@ import com.koryei.antenna.settings.PortalSettings
 import com.koryei.antenna.setup.SetupServer
 import com.koryei.antenna.setup.qrMatrix
 import java.net.InetAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -97,6 +100,29 @@ class SetupServerTest {
         assertTrue("timezone" in page)
         assertNull(outcomes.poll())
         assertEquals(200, send(fields = arrayOf(*good, "timezone" to "America/New_York")).first)
+    }
+
+    @Test
+    fun aRequestTrickledInIsDroppedAndClosingEndsTheRest() {
+        val address = InetAddress.getByName("127.0.0.1")
+        val impatient = SetupServer(address, "123456", existing, outcomes::put, 0, requestMs = 500)
+        val port = impatient.url.substringAfterLast(':').trimEnd('/').toInt()
+        Socket(address, port).use { slow ->
+            slow.soTimeout = 4_000
+            // Each byte comes well inside the wait for one read, but the request never ends.
+            val trickle = thread {
+                runCatching { repeat(20) { slow.getOutputStream().write('G'.code); Thread.sleep(100) } }
+            }
+            assertTrue("still being read", runCatching { slow.getInputStream().read() }.getOrDefault(-1) == -1)
+            trickle.join()
+        }
+        Socket(address, port).use { idle ->
+            idle.soTimeout = 2_000
+            idle.getOutputStream().write('G'.code)
+            Thread.sleep(100)
+            impatient.close()
+            assertEquals(-1, runCatching { idle.getInputStream().read() }.getOrElse { if (it is SocketTimeoutException) 0 else -1 })
+        }
     }
 
     @Test

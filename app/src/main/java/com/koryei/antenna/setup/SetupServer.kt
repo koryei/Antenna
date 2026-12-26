@@ -18,6 +18,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import kotlin.concurrent.thread
@@ -37,6 +38,8 @@ class SetupServer(
     private val current: PortalSettings,
     private val onDone: (Outcome) -> Unit,
     preferredPort: Int = 8765,
+    /** How long one request may take to arrive, however it is spaced out. */
+    private val requestMs: Long = 10_000,
 ) : Closeable {
     sealed interface Outcome {
         class Received(val apply: (PortalSettings) -> PortalSettings) : Outcome
@@ -63,6 +66,7 @@ class SetupServer(
     val url = "http://$host/"
 
     private val workers = Executors.newFixedThreadPool(3)
+    private val open = ConcurrentHashMap.newKeySet<Socket>()
     private var wrongPins = 0
     private var finished = false
 
@@ -71,6 +75,7 @@ class SetupServer(
             while (!server.isClosed) {
                 try {
                     val client = server.accept()
+                    open.add(client)
                     workers.execute { serve(client) }
                 } catch (e: IOException) {
                     // Closed, or one connection failed to arrive.
@@ -90,6 +95,8 @@ class SetupServer(
     override fun close() {
         server.close()
         workers.shutdown()
+        // A read that is waiting is only ended by closing its connection.
+        open.forEach { it.close() }
     }
 
     private fun serve(client: Socket) {
@@ -97,8 +104,9 @@ class SetupServer(
             client.use {
                 it.soTimeout = 5_000
                 val stream = BufferedInputStream(it.getInputStream())
-                val head = readHead(stream) ?: return
-                val (status, page, outcome) = answer(head, stream)
+                val deadline = System.nanoTime() + requestMs * 1_000_000
+                val head = readHead(stream, deadline) ?: return
+                val (status, page, outcome) = answer(head, stream, deadline)
                 val body = page.encodeToByteArray()
                 it.getOutputStream().write(
                     (
@@ -111,28 +119,31 @@ class SetupServer(
                 it.getOutputStream().flush()
                 // Told only after the phone has its answer.
                 if (outcome != null) {
+                    open.remove(it)
                     close()
                     onDone(outcome)
                 }
             }
         } catch (e: IOException) {
             // A phone that gave up part way.
+        } finally {
+            open.remove(client)
         }
     }
 
     private data class Answer(val status: String, val page: String, val outcome: Outcome? = null)
 
-    private fun readHead(stream: InputStream): List<String>? {
+    private fun readHead(stream: InputStream, deadline: Long): List<String>? {
         val head = StringBuilder()
         while (!head.endsWith("\r\n\r\n")) {
             val byte = stream.read()
-            if (byte < 0 || head.length > MAX_HEAD) return null
+            if (byte < 0 || head.length > MAX_HEAD || System.nanoTime() > deadline) return null
             head.append(byte.toChar())
         }
         return head.trim().split("\r\n")
     }
 
-    private fun answer(head: List<String>, stream: InputStream): Answer {
+    private fun answer(head: List<String>, stream: InputStream, deadline: Long): Answer {
         val headers = head.drop(1).associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
         // Only this address: stops another web page reaching the TV under a name of its own.
         if (headers["host"] != host) return Answer("403 Forbidden", message("Open the address shown on the TV."))
@@ -147,7 +158,9 @@ class SetupServer(
         var read = 0
         while (read < length) {
             val count = stream.read(bytes, read, length - read)
-            if (count < 0) return Answer("400 Bad Request", message("The form arrived incomplete."))
+            if (count < 0 || System.nanoTime() > deadline) {
+                return Answer("400 Bad Request", message("The form arrived incomplete."))
+            }
             read += count
         }
         return submit(decode(bytes.decodeToString()))
