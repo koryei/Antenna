@@ -66,6 +66,7 @@ import kotlinx.coroutines.delay
 private const val ALL = "*"
 // Not a category ID any portal would send, so the two cannot collide.
 private const val MY_LIST = ":my-list"
+private const val LONG_PRESS_MS = 600L
 private val ROW = 42.dp
 private val NAMES = 208.dp
 
@@ -189,7 +190,8 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                     .onKeyEvent { event ->
                         val down = event.type == KeyEventType.KeyDown
                         val listing = listings[channel.id].orEmpty()
-                        // OK and ≡ act on release, and only if the press began here.
+                        // OK and ≡ act on release, and only if the press began here. Holding OK is ≡,
+                        // for remotes without that button.
                         fun released(act: () -> Unit): Boolean {
                             if (down) {
                                 pressed = event.key
@@ -227,8 +229,21 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                                 if (down) cursor = Guide.later(listing, at, now)
                                 true
                             }
-                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter ->
-                                released { viewModel.playChannel(channel, channels) }
+                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                                val press = event.nativeKeyEvent
+                                if (down && press.repeatCount > 0) {
+                                    // Once: the repeats that follow, and the release, find nothing pressed.
+                                    if (pressed == event.key) viewModel.toggleSaved(channel)
+                                    pressed = null
+                                    true
+                                } else {
+                                    released {
+                                        // Some remotes send no repeats, so the length of the press counts too.
+                                        if (press.eventTime - press.downTime >= LONG_PRESS_MS) viewModel.toggleSaved(channel)
+                                        else viewModel.playChannel(channel, channels)
+                                    }
+                                }
+                            }
                             Key.Menu -> released { viewModel.toggleSaved(channel) }
                             else -> false
                         }
@@ -352,7 +367,7 @@ private fun ProgrammeHeader(channel: Channel?, listing: List<Programme>, at: Lon
         }
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             KeyHint("Watch", key = "OK")
-            KeyHint("My List", icon = R.drawable.ic_menu)
+            KeyHint("My List", key = "OK", held = true)
             KeyHint("Page", icon = R.drawable.ic_forward)
         }
     }

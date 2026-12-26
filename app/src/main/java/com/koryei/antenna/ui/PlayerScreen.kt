@@ -124,6 +124,10 @@ fun PlayerScreen(
     var noticeShown by remember { mutableStateOf(false) }
     var audioNotice by remember { mutableStateOf(false) }
     var menuHeld by remember { mutableStateOf(false) }
+    // Captions and audio, for the many remotes that have no Menu button.
+    var options by remember { mutableStateOf(false) }
+    var option by remember { mutableIntStateOf(0) }
+    var selectHeld by remember { mutableStateOf(false) }
     var panelHeight by remember { mutableIntStateOf(0) }
     val status = state.status
     val failed = status is PlayerStatus.Failed
@@ -131,6 +135,8 @@ fun PlayerScreen(
     val busy = status == PlayerStatus.Loading || status is PlayerStatus.Reconnecting
     val upNext = status as? PlayerStatus.UpNext
     val asking = upNext != null && upNext.seconds == null
+    // The countdown and the failure card have their own use for OK.
+    val canChoose = upNext == null && !failed
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(show?.key, upNext != null) { if (upNext != null) choosing = false }
@@ -138,11 +144,16 @@ fun PlayerScreen(
         choosing = false
         touches++
     }
+    BackHandler(enabled = options) {
+        options = false
+        touches++
+    }
+    LaunchedEffect(canChoose) { if (!canChoose) options = false }
     // A pause belongs to the episode that ended, not to the one after it.
     LaunchedEffect(upNext != null) { if (upNext != null) paused = false }
-    LaunchedEffect(playing, status, touches, paused, choosing) {
+    LaunchedEffect(playing, status, touches, paused, choosing, options) {
         showInfo = true
-        if (status == PlayerStatus.Playing && !paused && !choosing) {
+        if (status == PlayerStatus.Playing && !paused && !choosing && !options) {
             delay(5_000)
             showInfo = false
         }
@@ -208,6 +219,22 @@ fun PlayerScreen(
                     else -> 0L
                 }
                 if (down) onViewerPresent()
+                if (select) {
+                    // Holding OK opens captions and audio. That press does nothing else, and nor does its release.
+                    val press = event.nativeKeyEvent
+                    val long = if (down) press.repeatCount > 0 else press.eventTime - press.downTime >= LONG_PRESS_MS
+                    if (selectHeld) {
+                        if (!down) selectHeld = false
+                        return@onKeyEvent true
+                    }
+                    if (long && canChoose && !options) {
+                        options = true
+                        option = 0
+                        choosing = false
+                        selectHeld = down
+                        return@onKeyEvent true
+                    }
+                }
                 when {
                     // A press changes captions; holding it changes the audio language.
                     event.key == Key.Menu || event.key == Key.Captions -> {
@@ -230,6 +257,14 @@ fun PlayerScreen(
                     }
                     event.key == Key.MediaAudioTrack -> {
                         if (event.type == KeyEventType.KeyUp) changeAudio()
+                        true
+                    }
+                    // While the card is open the arrows belong to it, not to channels or seeking.
+                    options && (select || zap != 0 || step != 0L) -> {
+                        if (down && zap != 0) option = if (zap > 0) 0 else 1
+                        if (!down && select) {
+                            if (option == 0) onCaptions() else onAudio()
+                        }
                         true
                     }
                     // Up or Down brings the episodes in, and then moves through them.
@@ -355,6 +390,26 @@ fun PlayerScreen(
                 }
             }
         }
+        if (options && canChoose) {
+            Card {
+                listOf(state.captions.label, state.audio.label).forEachIndexed { index, label ->
+                    val chosen = index == option
+                    Text(
+                        label,
+                        Modifier
+                            .padding(vertical = 3.dp)
+                            .background(if (chosen) Color.White else Color.Transparent, RoundedCornerShape(50))
+                            .padding(horizontal = 22.dp, vertical = 9.dp),
+                        color = if (chosen) Color.Black else Color.White,
+                        style = HeadingType,
+                    )
+                }
+                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                    KeyHint("Change", key = "OK")
+                    KeyHint("Close", key = "Back")
+                }
+            }
+        }
         if (status is PlayerStatus.Reconnecting) {
             Card { Text(status.message, style = HeadingType, textAlign = TextAlign.Center) }
         }
@@ -408,14 +463,15 @@ fun PlayerScreen(
                         KeyHint("10 seconds", icon = R.drawable.ic_leftright)
                         if (show != null) KeyHint("Episodes", icon = R.drawable.ic_updown)
                     }
-                    if (state.captions.available) KeyHint(state.captions.label, icon = R.drawable.ic_menu)
-                    if (state.audio.available) KeyHint(state.audio.label, icon = R.drawable.ic_menu, held = true)
+                    if (state.captions.available || state.audio.available) {
+                        KeyHint("Captions and audio", key = "OK", held = true)
+                    }
                 }
                 state.audioWarning?.let { Text(it, Modifier.padding(top = 10.dp), color = Trouble) }
             }
         }
 
-        val controls = live == null && showInfo && !busy && !failed && !choosing && upNext == null
+        val controls = live == null && showInfo && !busy && !failed && !choosing && !options && upNext == null
         AnimatedVisibility(controls, Modifier.align(Alignment.Center), enter = fadeIn(), exit = fadeOut()) { Transport(paused) }
 
         AnimatedVisibility(

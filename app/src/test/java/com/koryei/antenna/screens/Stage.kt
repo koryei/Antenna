@@ -3,6 +3,7 @@ package com.koryei.antenna.screens
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -162,6 +163,17 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
             }
             settle(2)
         }
+    }
+
+    /** A button held down until it repeats. */
+    fun hold(key: Int) {
+        rule.runOnUiThread {
+            val window = checkNotNull(activity).window.decorView
+            val start = SystemClock.uptimeMillis()
+            for (repeat in 0..2) window.dispatchKeyEvent(KeyEvent(start, start, KeyEvent.ACTION_DOWN, key, repeat))
+            window.dispatchKeyEvent(KeyEvent(start, start, KeyEvent.ACTION_UP, key, 0))
+        }
+        settle()
     }
 
     /** [briefly] for things that hide themselves after a few seconds. */

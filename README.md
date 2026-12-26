@@ -34,6 +34,8 @@ The typeface is Archivo, by the Archivo Project Authors, under the SIL Open Font
 | Any tile | hold OK, or Menu | add to or remove from My List / favourites |
 | Live player | Up / Down | change channel |
 | Live player | Left | back to the last channel watched for 5 seconds or more |
+| Guide | OK / hold OK, or Menu | watch the channel / add to or remove from My List |
+| Any player | hold OK | captions and audio: Up / Down picks, OK changes, Back closes |
 | Any player | Menu (≡) | captions: off, each language, off (remembered) |
 | Any player | hold Menu (≡) | next audio language (remembered) |
 | Episode | Up / Down | open the episode list and move through it; OK plays, Back closes |
@@ -76,7 +78,7 @@ Keystore key). Nothing is built into the app. Logs go through one redacting logg
 ## TV guide
 
 The Guide tab shows channels down and time across, starting from now. Arrows move, OK watches the
-channel, ≡ adds it to My List, and ⏪ ⏩ jump a screen of channels. It shows what the portal's short
+channel, holding OK (or ≡) adds it to My List, and ⏪ ⏩ jump a screen of channels. It shows what the portal's short
 guide (`get_short_epg`) returns, asks only for the channels on screen, and keeps what it has read.
 
 ## Updates
@@ -166,7 +168,7 @@ asks "Still watching?" and waits.
 
 ## Captions
 
-One button, Menu (≡). Until it is pressed, the app follows the television's caption setting, and it
+Hold OK while watching to choose captions, or press Menu (≡) on remotes that have it. Until you choose, the app follows the television's caption setting, and it
 always uses the television's caption size and colours. CEA-608/708, DVB bitmap, WebVTT and embedded
 file subtitles are handled. **Teletext subtitles are not** (Media3 has no teletext decoder). Because
 many streams carry CEA-608 without saying so, "Captions: On" can be offered on a channel that sends
