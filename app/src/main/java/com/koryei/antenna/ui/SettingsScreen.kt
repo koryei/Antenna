@@ -81,6 +81,7 @@ fun SettingsScreen(
     onChange: ((PortalSettings) -> PortalSettings) -> Unit,
     onDone: () -> Unit,
     onReload: () -> Unit,
+    onCheck: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -125,7 +126,10 @@ fun SettingsScreen(
                     },
                     Modifier.focusRequester(saveFocus).restorable("done"),
                 )
-                if (settings.isComplete) PillButton("Reload channels", onReload, Modifier.restorable("reload"), quiet = true)
+                if (settings.isComplete) {
+                    PillButton("Reload channels", onReload, Modifier.restorable("reload"), quiet = true)
+                    PillButton("Connection check", onCheck, Modifier.restorable("check"), quiet = true)
+                }
             }
         }
         item {

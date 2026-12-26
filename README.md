@@ -47,6 +47,11 @@ Keystore key). Nothing is built into the app. Logs go through one redacting logg
 
 "Open into the last channel" is off by default. When on, starting the app plays that channel.
 
+## Connection check
+
+Settings → Connection check signs in and tries a few small requests, without asking for a stream or the
+channel list. The report hides the portal address, MAC, tokens and IDs, so it can be shared.
+
 ## Portal URL
 
 `…/c/`, `…/stalker_portal/` and `…/ministra/` become `…/server/load.php`. A URL ending in

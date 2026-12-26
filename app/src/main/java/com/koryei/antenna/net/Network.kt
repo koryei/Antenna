@@ -7,6 +7,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
+fun isOnline(context: Context): Boolean =
+    context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
+
 /** Returns as soon as the device has a network, at once if it already does. Sends no traffic. */
 suspend fun awaitNetwork(context: Context) = suspendCancellableCoroutine { waiting ->
     val manager = context.getSystemService(ConnectivityManager::class.java)

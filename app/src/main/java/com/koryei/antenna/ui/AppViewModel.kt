@@ -1,12 +1,15 @@
 package com.koryei.antenna.ui
 
 import android.app.Application
+import android.os.Build
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import com.koryei.antenna.AntennaApp
+import com.koryei.antenna.data.CheckLine
+import com.koryei.antenna.data.ConnectionCheck
 import com.koryei.antenna.data.Fault
 import com.koryei.antenna.data.Faults
 import com.koryei.antenna.data.ProgressRow
@@ -16,6 +19,7 @@ import com.koryei.antenna.data.awaitRetry
 import com.koryei.antenna.data.storedTitle
 import com.koryei.antenna.log.AppLog
 import com.koryei.antenna.net.awaitNetwork
+import com.koryei.antenna.net.isOnline
 import com.koryei.antenna.player.CaptionState
 import com.koryei.antenna.player.PlayerStatus
 import com.koryei.antenna.player.StreamPlayer
@@ -59,6 +63,7 @@ sealed interface Route {
     data object Search : Route { override val key = "search" }
     data class Details(val title: Title) : Route { override val key = "details:${title.kind.api}:${title.id}" }
     data object Settings : Route { override val key = "settings" }
+    data object Check : Route { override val key = "check" }
 }
 
 sealed interface Connection {
@@ -126,6 +131,8 @@ data class SeriesState(
     val error: String? = null,
 )
 
+data class CheckState(val lines: List<CheckLine> = emptyList(), val running: Boolean = false)
+
 data class SearchState(
     val query: String = "",
     val channels: List<Channel> = emptyList(),
@@ -163,6 +170,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _series = MutableStateFlow(SeriesState())
     val series: StateFlow<SeriesState> = _series.asStateFlow()
+
+    private val _check = MutableStateFlow(CheckState())
+    val check: StateFlow<CheckState> = _check.asStateFlow()
 
     private val _search = MutableStateFlow(SearchState())
     val search: StateFlow<SearchState> = _search.asStateFlow()
@@ -211,12 +221,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val stack = when (route) {
                 // Tabs replace each other; Back from any of them returns Home.
                 Route.Home -> listOf(Route.Home)
-                is Route.Details, Route.Settings -> current.stack + route
+                is Route.Details, Route.Settings, Route.Check -> current.stack + route
                 else -> listOf(Route.Home, route)
             }
             current.copy(stack = stack)
         }
         if (route is Route.Details && route.title.kind == Kind.SERIES) loadSeries(route.title)
+        if (route == Route.Check) runCheck()
     }
 
     fun back(): Boolean {
@@ -286,6 +297,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val channels = library.channels.first()
         val last = Rules.lastChannel(library.recents.first().map { it.channelId }, "", channels) ?: return
         if (state.value.playing == null && state.value.stack == listOf(Route.Home)) playChannel(last, channels)
+    }
+
+    fun runCheck() {
+        if (_check.value.running) return
+        _check.value = CheckState(running = true)
+        fun add(line: CheckLine) {
+            AppLog.i("check: $line")
+            _check.update { it.copy(lines = it.lines + line) }
+        }
+        viewModelScope.launch {
+            val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
+            add(
+                CheckLine(
+                    null, "App",
+                    "Antenna $version on ${Build.MANUFACTURER} ${Build.MODEL}, " +
+                        "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
+                ),
+            )
+            attempt("check") {
+                val channelIds = library.channels.first().map { it.id }
+                ConnectionCheck(state.value.settings, app.http).run(isOnline(app), channelIds, ::add)
+            }.onFailure { add(CheckLine(false, "Check", "could not finish")) }
+            _check.update { it.copy(running = false) }
+        }
     }
 
     // Movies and series

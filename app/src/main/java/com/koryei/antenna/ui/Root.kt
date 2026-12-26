@@ -63,7 +63,14 @@ fun AntennaRoot(viewModel: AppViewModel) {
 @Composable
 private fun Screen(viewModel: AppViewModel, state: AppState, route: Route) {
     when (route) {
-        Route.Settings -> SettingsScreen(state.settings, viewModel::saveSettings, viewModel::finishSettings, viewModel::connect)
+        Route.Settings -> SettingsScreen(
+            state.settings, viewModel::saveSettings, viewModel::finishSettings, viewModel::connect,
+            onCheck = { viewModel.open(Route.Check) },
+        )
+        Route.Check -> {
+            val check by viewModel.check.collectAsStateWithLifecycle()
+            CheckScreen(check, viewModel::runCheck)
+        }
         is Route.Details -> DetailsScreen(viewModel, route.title)
         else -> Column(Modifier.fillMaxSize()) {
             TopBar(route, viewModel::open)

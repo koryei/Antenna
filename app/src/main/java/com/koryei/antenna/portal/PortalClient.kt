@@ -41,6 +41,11 @@ class PortalClient(
     @Volatile
     private var token: String? = null
 
+    /** What get_profile said about the account at the last sign-in. */
+    @Volatile
+    var profileNote: String = ""
+        private set
+
     init {
         Redactor.register(
             settings.mac, settings.serialNumber, settings.deviceId, settings.deviceId2, settings.signature,
@@ -98,6 +103,10 @@ class PortalClient(
             Programme(start, stop, it.text("name"), it.text("descr"))
         }.sortedBy { it.start }
     }
+
+    /** A guide request returned as the portal sent it, so the connection check can describe its shape. */
+    suspend fun rawGuide(action: String, params: List<Pair<String, String>>): JsonElement =
+        authorized("itv", action, params)
 
     /** One page of a movie or series list. Pages start at 1. */
     suspend fun titles(kind: Kind, categoryId: String, page: Int, search: String = ""): TitlePage {
@@ -278,7 +287,8 @@ class PortalClient(
         val status = profile.text("status")
         val blocked = profile.text("block_msg")
         val message = profile.text("msg")
-        AppLog.i("action=get_profile status=$status msg=$message block_msg=$blocked")
+        profileNote = "status=$status msg=$message block_msg=$blocked"
+        AppLog.i("action=get_profile $profileNote")
         if (blocked.isNotEmpty() && status != "0") throw PortalException("get_profile", blocked)
     }
 
