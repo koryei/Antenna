@@ -13,10 +13,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import com.koryei.antenna.data.Rules
 import com.koryei.antenna.portal.Kind
+
+private val PLAIN = setOf(Route.Settings, Route.Check, Route.Phone, Route.Search)
 
 @UnstableApi
 @Composable
@@ -31,7 +34,12 @@ fun AntennaRoot(viewModel: AppViewModel) {
 
     AntennaTheme {
         CompositionLocalProvider(LocalScenery provides scenery) {
-        Box(Modifier.fillMaxSize().background(Backdrop)) {
+        Box(
+            Modifier.fillMaxSize().background(Backdrop).onPreviewKeyEvent {
+                focus.buttonPressed()
+                false
+            },
+        ) {
             if (!state.ready) return@Box
             if (state.playing != null) {
                 BackHandler { viewModel.stopPlayback() }
@@ -49,6 +57,8 @@ fun AntennaRoot(viewModel: AppViewModel) {
             } else {
                 SceneryLayer(scenery, Modifier.fillMaxSize())
                 val route = state.route
+                // These pages have no artwork of their own, and the last page's would sit behind their words.
+                LaunchedEffect(route) { if (route in PLAIN) scenery.art = Art("Antenna") }
                 BackHandler(enabled = state.stack.size > 1) { viewModel.back() }
                 screens.SaveableStateProvider(route.key) {
                     CompositionLocalProvider(LocalFocusMemory provides focus, LocalScreenKey provides route.key) {

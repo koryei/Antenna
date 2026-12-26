@@ -19,12 +19,23 @@ class FocusMemory {
     private val restored = HashSet<String>()
     private var fallback: FocusRequester? = null
 
+    /**
+     * Whether a button has been pressed yet. When the app opens, the system puts focus on the first
+     * thing it finds, the bar. That was nobody's choice, so it must not outrank the screen's default.
+     */
+    private var pressed = false
+
+    fun buttonPressed() {
+        pressed = true
+    }
+
     fun enter(screen: String) {
         restored.remove(screen)
         fallback = null
     }
 
     fun record(screen: String, key: String) {
+        if (!pressed) return
         last[screen] = key
         restored.add(screen)
     }
