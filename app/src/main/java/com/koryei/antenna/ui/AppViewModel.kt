@@ -854,7 +854,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resume(row: ProgressRow) {
         val title = storedTitle(row.payload) ?: return
-        val episodeId = row.key.substringAfterLast(':')
+        // Season and episode IDs may hold colons of their own. A film's row has no episode to find.
+        val episodeId = row.key.substringAfter("series:${row.titleId}:${row.seasonId}:", "")
         playVideo(
             Playable.Video(title, row.episode, row.cmd, row.series, row.seasonId, episodeId, row.positionMs),
         )

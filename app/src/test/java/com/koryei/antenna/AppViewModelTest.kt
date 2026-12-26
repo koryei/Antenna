@@ -2,6 +2,7 @@ package com.koryei.antenna
 
 import android.os.Looper
 import androidx.media3.common.util.UnstableApi
+import com.koryei.antenna.data.ProgressRow
 import com.koryei.antenna.log.AppLog
 import com.koryei.antenna.log.Redactor
 import com.koryei.antenna.player.PlayerStatus
@@ -11,6 +12,7 @@ import com.koryei.antenna.screens.PretendKeystore
 import com.koryei.antenna.settings.PortalSettings
 import com.koryei.antenna.ui.AppViewModel
 import com.koryei.antenna.ui.Connection
+import com.koryei.antenna.ui.Playable
 import com.koryei.antenna.ui.Route
 import com.koryei.antenna.ui.videoKey
 import java.util.concurrent.CopyOnWriteArrayList
@@ -115,6 +117,18 @@ class AppViewModelTest {
         viewModel.open(Route.Details(Title(id = "8", kind = Kind.SERIES, name = "Show")))
         waitUntil { viewModel.series.value.episodes != null }
         assertEquals(listOf("a", "b"), viewModel.series.value.episodes!!.map { it.id })
+    }
+
+    @Test
+    fun resumingKeepsAnEpisodeIdWithAColonInIt() {
+        val show = Title(id = "8", kind = Kind.SERIES, name = "Show")
+        val payload = kotlinx.serialization.json.Json.encodeToString(Title.serializer(), show)
+        val key = videoKey(show, "8:1", "8:1:4")
+        viewModel.resume(ProgressRow(key, "series", "8", "Show", "", "", payload, "x", "", "8:1", 60_000, 600_000, 0))
+
+        val playing = viewModel.state.value.playing as Playable.Video
+        assertEquals("8:1:4", playing.episodeId)
+        assertEquals(key, playing.key)
     }
 
     @Test
