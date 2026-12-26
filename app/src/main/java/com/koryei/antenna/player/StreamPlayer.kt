@@ -18,8 +18,12 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.UnrecognizedInputFormatException
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import com.koryei.antenna.data.Fault
+import com.koryei.antenna.data.Faults
 import com.koryei.antenna.data.Rules
 import com.koryei.antenna.log.AppLog
 import java.util.Locale
@@ -40,10 +44,29 @@ sealed interface PlayerStatus {
     data object Loading : PlayerStatus
     data object Playing : PlayerStatus
     data object Ended : PlayerStatus
-    data class Failed(val message: String) : PlayerStatus
+    data class Failed(val fault: Fault) : PlayerStatus {
+        val message: String get() = fault.message
+    }
+
+    /** Trying again by itself. [offline] while there is no network to try with. */
+    data class Reconnecting(val message: String, val offline: Boolean) : PlayerStatus
 }
 
 private const val PICTURE_TIMEOUT_MS = 8_000L
+
+/** Buffering this long without a byte arriving counts as a dropped connection. */
+private const val STALL_MS = 20_000L
+private const val STALL_CHECK_MS = 5_000L
+
+/** The player retries a failed request by itself. A server that says no is not asked again. */
+@UnstableApi
+private class StopWhenRefused : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        val status = (loadErrorInfo.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        if (status != null && Faults.http(status) is Fault.Final) return C.TIME_UNSET
+        return super.getRetryDelayMsFor(loadErrorInfo)
+    }
+}
 
 /** The app's one ExoPlayer, using the device's own decoders. */
 @UnstableApi
@@ -61,11 +84,13 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
     private val main = Handler(Looper.getMainLooper())
     private var framesSplit = false
     private var sawPicture = false
+    private var lastMark = -1L
+    private var quietMs = 0L
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setMediaSourceFactory(
-            DefaultMediaSourceFactory(httpSource, extractors),
+            DefaultMediaSourceFactory(httpSource, extractors).setLoadErrorHandlingPolicy(StopWhenRefused()),
         )
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 30_000, 1_000, 2_500).build())
         .build()
@@ -173,8 +198,26 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
         player.prepare()
         player.playWhenReady = true
         sawPicture = false
+        lastMark = -1
+        quietMs = 0
         main.removeCallbacksAndMessages(null)
         main.postDelayed(::retryUnmarkedFrames, PICTURE_TIMEOUT_MS)
+        main.postDelayed(::watchForStall, STALL_CHECK_MS)
+    }
+
+    /** A dead connection can leave the player buffering for minutes without reporting anything. */
+    private fun watchForStall() {
+        if (currentUrl == null) return
+        val mark = player.currentPosition + player.totalBufferedDuration
+        val waiting = player.playbackState == Player.STATE_BUFFERING && player.playWhenReady
+        quietMs = if (waiting && mark == lastMark) quietMs + STALL_CHECK_MS else 0
+        lastMark = mark
+        if (quietMs >= STALL_MS) {
+            AppLog.e("playback error nothing received for ${STALL_MS / 1000}s")
+            onStatus(PlayerStatus.Failed(Fault.Dropped("The stream stopped arriving")))
+            return
+        }
+        main.postDelayed(::watchForStall, STALL_CHECK_MS)
     }
 
     private fun splitFrames(split: Boolean) {
@@ -222,7 +265,7 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
             .firstOrNull()
         val detail = error.errorCodeName + (http?.let { " (HTTP ${it.responseCode})" } ?: "")
         AppLog.e("playback error $detail", error)
-        onStatus(PlayerStatus.Failed("Playback error: $detail"))
+        onStatus(PlayerStatus.Failed(Faults.player(error.errorCode, http?.responseCode, detail)))
     }
 
     private fun report(tracks: Tracks) {

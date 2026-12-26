@@ -306,7 +306,7 @@ fun ConnectionNotice(connection: Connection, onRetry: () -> Unit, onSettings: ()
                 PillButton("Settings", onSettings, Modifier.restorable("notice:settings"))
             }
         } else if (connection is Connection.Connecting) {
-            Text("Connecting to your portal…", color = Muted, fontSize = 18.sp)
+            Text(connection.note, color = Muted, fontSize = 18.sp)
         } else {
             Text("The portal returned no channels.", color = Muted, fontSize = 18.sp)
             PillButton("Reload", onRetry, Modifier.restorable("notice:retry", true), icon = R.drawable.ic_replay)

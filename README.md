@@ -79,6 +79,16 @@ H.264 frames are found from access unit delimiters. A stream without them shows 
 - Database changes need a migration in `data/Migrations.kt` and the schema file in `app/schemas`.
   There is no fallback that drops tables.
 
+## Reconnecting
+
+After a dropped, ended or silent (20 s) stream the app waits for the network, releases the old item
+and asks for one new link, after 2, 5 and 15 seconds. It stops after 3 tries in a row (the run resets
+after 60 s of steady play) and never asks for more than 6 links on its own in 10 minutes.
+
+It does not retry a refusal: any portal refusal, a stream status of 401, 403, 429, 456, 458, 509 or
+another unexpected 4xx, or an error a new link cannot fix, such as a missing decoder. A paused film
+waits for OK.
+
 ## Captions
 
 One button, Menu (≡). Until it is pressed, the app follows the television's caption setting, and it

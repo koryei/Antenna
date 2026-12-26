@@ -50,5 +50,11 @@ data class Episode(
     val series: String,
 )
 
-class PortalException(val action: String, val reason: String, cause: Throwable? = null) :
+class PortalException(
+    val action: String,
+    val reason: String,
+    cause: Throwable? = null,
+    /** Set when the portal answered with a status other than success. */
+    val http: Int? = null,
+) :
     Exception("$action failed: $reason", cause)

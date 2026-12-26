@@ -315,7 +315,7 @@ class PortalClient(
         AppLog.i("action=$action http=$code ms=${(System.nanoTime() - started) / 1_000_000}")
 
         if (code == 401 || code == 403) throw TokenRejected("HTTP $code")
-        if (code !in 200..299) throw PortalException(action, "HTTP $code")
+        if (code !in 200..299) throw PortalException(action, "HTTP $code", http = code)
 
         val text = body.trim()
         if (text.startsWith("Authorization failed", ignoreCase = true) ||

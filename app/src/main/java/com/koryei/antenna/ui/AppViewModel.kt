@@ -1,15 +1,21 @@
 package com.koryei.antenna.ui
 
 import android.app.Application
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.util.UnstableApi
 import com.koryei.antenna.AntennaApp
+import com.koryei.antenna.data.Fault
+import com.koryei.antenna.data.Faults
 import com.koryei.antenna.data.ProgressRow
+import com.koryei.antenna.data.RetryBudget
 import com.koryei.antenna.data.Rules
+import com.koryei.antenna.data.awaitRetry
 import com.koryei.antenna.data.storedTitle
 import com.koryei.antenna.log.AppLog
+import com.koryei.antenna.net.awaitNetwork
 import com.koryei.antenna.player.CaptionState
 import com.koryei.antenna.player.PlayerStatus
 import com.koryei.antenna.player.StreamPlayer
@@ -56,7 +62,7 @@ sealed interface Route {
 }
 
 sealed interface Connection {
-    data object Connecting : Connection
+    data class Connecting(val note: String = "Connecting to your portal…") : Connection
     data object Online : Connection
     data class Failed(val message: String) : Connection
 }
@@ -86,7 +92,7 @@ data class AppState(
     val ready: Boolean = false,
     val settings: PortalSettings = PortalSettings(),
     val stack: List<Route> = listOf(Route.Home),
-    val connection: Connection = Connection.Connecting,
+    val connection: Connection = Connection.Connecting(),
     val playing: Playable? = null,
     val status: PlayerStatus = PlayerStatus.Loading,
     val audioWarning: String? = null,
@@ -172,6 +178,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var guideJob: Job? = null
     private var searchJob: Job? = null
     private var seriesJob: Job? = null
+    private var steadyJob: Job? = null
+    private val budget = RetryBudget(SystemClock::elapsedRealtime)
+    private val network: suspend () -> Unit = { awaitNetwork(app) }
     private val shelfRequests = Semaphore(2)
 
     init {
@@ -231,21 +240,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _shelves.value = emptyMap()
         _series.value = SeriesState()
         _search.value = SearchState()
-        _state.update { it.copy(connection = Connection.Connecting) }
+        _state.update { it.copy(connection = Connection.Connecting()) }
         connectJob = viewModelScope.launch {
-            attempt("load") {
-                val portal = PortalClient(settings, app.http).also { client = it }
-                library.adopt("${PortalUrl.normalize(settings.portalUrl)?.load} ${settings.mac}".hashCode().toString())
-                portal.connect()
-                library.refreshLive(portal)
-                _state.update { it.copy(connection = Connection.Online) }
-                // Live TV works without these, so a portal with no films is not an error.
-                for (kind in listOf(Kind.MOVIE, Kind.SERIES)) attempt("categories") {
-                    library.refreshCategories(portal, kind)
+            // Separate from playback's: these tries never ask for a link.
+            val tries = RetryBudget(SystemClock::elapsedRealtime)
+            while (true) {
+                val error = attempt("load") { load(settings) }.exceptionOrNull() ?: break
+                val dropped = error is PortalException && Faults.portal(error) is Fault.Dropped
+                val again = dropped && awaitRetry(tries, network) { note, _ ->
+                    _state.update { it.copy(connection = Connection.Connecting(note)) }
                 }
-            }.onFailure { error ->
-                _state.update { it.copy(connection = Connection.Failed(error.message.orEmpty())) }
+                if (!again) {
+                    _state.update { it.copy(connection = Connection.Failed(error.message.orEmpty())) }
+                    break
+                }
             }
+        }
+    }
+
+    private suspend fun load(settings: PortalSettings) {
+        val portal = PortalClient(settings, app.http).also { client = it }
+        library.adopt("${PortalUrl.normalize(settings.portalUrl)?.load} ${settings.mac}".hashCode().toString())
+        portal.connect()
+        library.refreshLive(portal)
+        _state.update { it.copy(connection = Connection.Online) }
+        // Live TV works without these, so a portal with no films is not an error.
+        for (kind in listOf(Kind.MOVIE, Kind.SERIES)) attempt("categories") {
+            library.refreshCategories(portal, kind)
         }
     }
 
@@ -369,15 +390,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     // Playback
 
     fun playChannel(channel: Channel, zapList: List<Channel>, settleMs: Long = 0) {
-        start(Playable.Live(channel, zapList))
+        val live = Playable.Live(channel, zapList)
+        start(live)
         showGuide(channel.id, settleMs)
         playJob = viewModelScope.launch {
             delay(settleMs)
-            val portal = client ?: return@launch
-            link { portal.createLink(channel.cmd) }?.let { url ->
-                play(url, 0)
-                library.markWatched(channel.id)
-            }
+            request(live)
         }
     }
 
@@ -391,19 +409,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playVideo(video: Playable.Video) {
         start(video)
-        playJob = viewModelScope.launch {
-            val portal = client ?: return@launch
-            link {
-                val cmd = video.cmd.ifEmpty {
-                    if (video.title.kind == Kind.SERIES) {
-                        portal.fileCmd(Kind.SERIES, video.title.id, video.seasonId, video.episodeId)
-                    } else {
-                        portal.fileCmd(Kind.MOVIE, video.title.id)
-                    }
-                }
-                portal.createLink(cmd, video.title.kind, video.series)
-            }?.let { url -> play(url, video.startMs) }
-        }
+        playJob = viewModelScope.launch { request(video) }
     }
 
     fun playMovie(title: Title, fromStart: Boolean = false) {
@@ -437,24 +443,87 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun stopPlayback() {
         rememberPosition()
         playJob?.cancel()
-        progressJob?.cancel()
-        stream.releaseItem()
+        endAttempt()
         _state.update { it.copy(playing = null, audioWarning = null) }
     }
 
     /** Releases the current item before anything else is asked of the portal. */
     private fun start(playable: Playable) {
         rememberPosition()
+        endAttempt()
         playJob?.cancel()
-        progressJob?.cancel()
-        stream.releaseItem()
+        budget.clearRun()
         _state.update { it.copy(playing = playable, status = PlayerStatus.Loading, audioWarning = null) }
     }
 
-    private suspend fun link(block: suspend () -> String): String? =
-        attempt("create_link", block)
-            .onFailure { e -> _state.update { it.copy(status = PlayerStatus.Failed(e.message.orEmpty())) } }
-            .getOrNull()
+    private fun endAttempt() {
+        progressJob?.cancel()
+        steadyJob?.cancel()
+        stream.releaseItem()
+    }
+
+    /** Asks the portal for one link and plays it. */
+    private suspend fun request(playable: Playable) {
+        val portal = client ?: return
+        val url = attempt("create_link") {
+            when (playable) {
+                is Playable.Live -> portal.createLink(playable.channel.cmd)
+                is Playable.Video -> {
+                    val cmd = playable.cmd.ifEmpty {
+                        if (playable.title.kind == Kind.SERIES) {
+                            portal.fileCmd(Kind.SERIES, playable.title.id, playable.seasonId, playable.episodeId)
+                        } else {
+                            portal.fileCmd(Kind.MOVIE, playable.title.id)
+                        }
+                    }
+                    portal.createLink(cmd, playable.title.kind, playable.series)
+                }
+            }
+        }.getOrElse { error ->
+            val fault = (error as? PortalException)?.let(Faults::portal) ?: Fault.Final(error.message.orEmpty())
+            recover(fault)
+            return
+        }
+        play(url, (playable as? Playable.Video)?.startMs ?: 0)
+        if (playable is Playable.Live) library.markWatched(playable.channel.id)
+    }
+
+    /**
+     * Playback stopped. After a dropped connection this waits for the network and asks for a new link,
+     * within [RetryBudget]. A refusal, or anything a new link cannot fix, is shown and left alone.
+     */
+    private fun recover(fault: Fault) {
+        var playing = state.value.playing ?: return
+        val paused = !stream.player.playWhenReady
+        val position = stream.player.currentPosition
+        rememberPosition()
+        endAttempt()
+        if (playing is Playable.Video && position > 0) {
+            playing = playing.copy(startMs = position)
+            _state.update { it.copy(playing = playing) }
+        }
+        fun giveUp(message: String) =
+            _state.update { it.copy(status = PlayerStatus.Failed(Fault.Final(message))) }
+        // A paused film is not worth a new link until someone is there to watch it.
+        if (fault is Fault.Final || (playing is Playable.Video && paused)) {
+            giveUp(fault.message)
+            return
+        }
+        val target = playing
+        playJob?.cancel()
+        playJob = viewModelScope.launch {
+            val again = awaitRetry(budget, network) { note, offline ->
+                _state.update { it.copy(status = PlayerStatus.Reconnecting(note, offline)) }
+            }
+            if (!again) {
+                AppLog.w("reconnect: limit reached")
+                giveUp("${fault.message}. Gave up after several tries")
+                return@launch
+            }
+            _state.update { it.copy(status = PlayerStatus.Loading) }
+            request(target)
+        }
+    }
 
     private fun play(url: String, fromMs: Long) {
         val settings = state.value.settings
@@ -491,15 +560,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun onPlayerStatus(status: PlayerStatus) {
-        if (status == PlayerStatus.Ended) {
-            if (state.value.playing is Playable.Video) {
+        if (status != PlayerStatus.Playing) steadyJob?.cancel()
+        when (status) {
+            is PlayerStatus.Failed -> recover(status.fault)
+            PlayerStatus.Ended -> if (state.value.playing is Playable.Video) {
                 stopPlayback()
             } else {
                 AppLog.w("playback ended: the server closed the stream")
-                _state.update { it.copy(status = PlayerStatus.Failed("The stream ended")) }
+                recover(Fault.Dropped("The stream ended"))
             }
-        } else {
-            _state.update { it.copy(status = status) }
+            PlayerStatus.Playing -> {
+                _state.update { it.copy(status = status) }
+                if (steadyJob?.isActive != true) {
+                    steadyJob = viewModelScope.launch {
+                        delay(RetryBudget.STEADY_MS)
+                        budget.clearRun()
+                    }
+                }
+            }
+            else -> _state.update { it.copy(status = status) }
         }
     }
 

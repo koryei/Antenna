@@ -85,6 +85,8 @@ fun PlayerScreen(
     var panelHeight by remember { mutableIntStateOf(0) }
     val status = state.status
     val failed = status is PlayerStatus.Failed
+    val offline = (status as? PlayerStatus.Reconnecting)?.offline == true
+    val busy = status == PlayerStatus.Loading || status is PlayerStatus.Reconnecting
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(playing, status, touches, paused) {
@@ -113,8 +115,8 @@ fun PlayerScreen(
     }
 
     val view = LocalView.current
-    DisposableEffect(failed, paused) {
-        view.keepScreenOn = !failed && !paused
+    DisposableEffect(failed, paused, offline) {
+        view.keepScreenOn = !failed && !paused && !offline
         onDispose { view.keepScreenOn = false }
     }
 
@@ -159,7 +161,12 @@ fun PlayerScreen(
                     }
                     select -> {
                         if (event.type == KeyEventType.KeyUp) {
-                            if (failed) onRetry() else if (live == null) togglePause()
+                            if (failed) {
+                                paused = false
+                                onRetry()
+                            } else if (live == null) {
+                                togglePause()
+                            }
                             touches++
                         }
                         true
@@ -219,6 +226,9 @@ fun PlayerScreen(
 
         val captionHint = if (state.captions.available) "     ≡  ${state.captions.label}" else ""
 
+        if (status is PlayerStatus.Reconnecting) {
+            Text(status.message, Modifier.align(Alignment.Center).padding(48.dp), fontSize = 22.sp)
+        }
         if (status is PlayerStatus.Failed) {
             Column(Modifier.align(Alignment.Center).padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(status.message, fontSize = 22.sp)
@@ -247,7 +257,7 @@ fun PlayerScreen(
                         ProgressLine(now.fraction(), Modifier.width(420.dp).padding(vertical = 2.dp))
                     }
                     if (next != null) Text("Next  ${clockTime(next.start)}  ${next.title}", color = Muted, fontSize = 13.sp, maxLines = 1)
-                    Text(if (status == PlayerStatus.Loading) "Loading…" else "▲ ▼  Change channel$captionHint", color = Muted, fontSize = 12.sp)
+                    Text(if (busy) "Loading…" else "▲ ▼  Change channel$captionHint", color = Muted, fontSize = 12.sp)
                 } else if (playing is Playable.Video) {
                     Text(playing.title.name, fontSize = 30.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (playing.episodeName.isNotEmpty()) Text(playing.episodeName, color = Muted, fontSize = 14.sp)
@@ -256,7 +266,7 @@ fun PlayerScreen(
                         Image(painterResource(if (paused) R.drawable.ic_play else R.drawable.ic_pause), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            if (status == PlayerStatus.Loading) "Loading…" else "${timestamp(position)} / ${timestamp(length)}",
+                            if (busy) "Loading…" else "${timestamp(position)} / ${timestamp(length)}",
                             fontSize = 14.sp,
                         )
                         Spacer(Modifier.weight(1f))
