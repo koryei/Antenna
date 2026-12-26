@@ -37,12 +37,14 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.util.UnstableApi
 import androidx.tv.material3.Text
 
-/** Everything the viewer is asked about updates. Back always means "not now". */
+/** Everything the viewer is asked about updates. Back means "not now". */
 @UnstableApi
 @Composable
 fun UpdateDialog(state: UpdateState, viewModel: AppViewModel) {
     if (state == UpdateState.Hidden) return
-    Dialog(onDismissRequest = viewModel::updateLater, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // Leaving a message is only closing it; anywhere else Back puts the question off.
+    val dismiss = if (state is UpdateState.Message) viewModel::closeUpdate else viewModel::updateLater
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // It grows out of the button that asked, or from the middle when it appears by itself.
         val from = remember { LastPress.recent() }
         val grow = remember { Animatable(0f) }
