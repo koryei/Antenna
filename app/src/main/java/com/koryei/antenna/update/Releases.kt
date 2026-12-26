@@ -4,6 +4,7 @@ import com.koryei.antenna.log.AppLog
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
@@ -95,15 +96,16 @@ object Releases {
         withContext(Dispatchers.IO) {
             val request = Request.Builder().url(release.apkUrl).header("User-Agent", "Antenna").build()
             val call = http.httpsOnly().newCall(request)
+            val part = File.createTempFile("download", ".part", into.parentFile)
             // A read that is waiting for bytes does not notice a cancel; closing the connection ends it.
-            val closer = launch {
+            // Started here and now, so that an immediate cancel cannot skip it.
+            val closer = launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     awaitCancellation()
                 } finally {
                     call.cancel()
                 }
             }
-            val part = File.createTempFile("download", ".part", into.parentFile)
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
