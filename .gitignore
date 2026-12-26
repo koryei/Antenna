@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+*.apk
+*.aab
+# Signing material and anything that could hold portal credentials stays out of git.
+*.jks
+*.keystore
+keystore.properties
+*.log

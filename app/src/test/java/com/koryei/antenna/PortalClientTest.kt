@@ -1,0 +1,196 @@
+package com.koryei.antenna
+
+import com.koryei.antenna.log.AppLog
+import com.koryei.antenna.log.Redactor
+import com.koryei.antenna.portal.PortalClient
+import com.koryei.antenna.portal.PortalException
+import com.koryei.antenna.settings.PortalSettings
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class PortalClientTest {
+    private class Seen(val action: String, val request: RecordedRequest)
+
+    private val server = MockWebServer()
+    private val seen = CopyOnWriteArrayList<Seen>()
+    private val logs = CopyOnWriteArrayList<String>()
+    private var tokens = 0
+    private val previousSink = AppLog.sink
+
+    /** Returns a response for a data call, or null to use the normal one. */
+    private var override: (action: String, bearer: String?) -> MockResponse? = { _, _ -> null }
+
+    @Before
+    fun setUp() {
+        AppLog.sink = { _, message -> logs.add(message) }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val action = request.url.queryParameter("action").orEmpty()
+                seen.add(Seen(action, request))
+                override(action, request.headers["Authorization"])?.let { return it }
+                return when (action) {
+                    "handshake" -> json("""{"token":"TOKEN${++tokens}","random":"r4nd0m"}""")
+                    "get_profile" -> json("""{"id":1,"status":0}""")
+                    "get_genres" -> json("""[{"id":"*","title":"All"},{"id":"7","title":"News"}]""")
+                    "get_all_channels" -> json(
+                        """{"total_items":2,"data":[
+                        {"id":"11","number":"2","name":"Two","tv_genre_id":"7","cmd":"ffmpeg http://localhost/ch/11_"},
+                        {"id":12,"number":1,"name":"One","tv_genre_id":7,"cmd":"ffmpeg http://localhost/ch/12_"}]}""",
+                    )
+                    "create_link" -> json("""{"cmd":"ffmpeg http://cdn.example/live/SECRETPATH?play_token=abc","error":""}""")
+                    else -> MockResponse(code = 404)
+                }
+            }
+        }
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.close()
+        AppLog.sink = previousSink
+        Redactor.clear()
+    }
+
+    private fun json(js: String) = MockResponse(body = """{"js":$js}""")
+
+    private fun client(settings: PortalSettings = settings()) = PortalClient(settings, OkHttpClient()) { 1_000_000L }
+
+    private fun settings() = PortalSettings(
+        portalUrl = server.url("/stalker_portal/c/").toString(),
+        mac = "00:1A:79:AB:CD:EF",
+        timezone = "Europe/London",
+        serialNumber = "SERIAL42",
+    )
+
+    private fun actions() = seen.map { it.action }
+
+    @Test
+    fun `signs in once and reads genres and channels`() = runBlocking {
+        val client = client()
+        client.connect()
+        assertEquals("News", client.genres()[1].title)
+        assertEquals(listOf("One", "Two"), client.channels().map { it.name })
+        assertEquals(listOf("handshake", "get_profile", "get_genres", "get_all_channels"), actions())
+    }
+
+    @Test
+    fun `sends the configured identity`() = runBlocking {
+        client().connect()
+        val (handshake, profile) = seen.map { it.request }
+        assertEquals("/stalker_portal/server/load.php", handshake.url.encodedPath)
+        assertEquals("stb", handshake.url.queryParameter("type"))
+        assertEquals("1-xml", handshake.url.queryParameter("JsHttpRequest"))
+        assertEquals(null, handshake.headers["Authorization"])
+        assertEquals("Bearer TOKEN1", profile.headers["Authorization"])
+        assertEquals("Model: MAG250; Link: WiFi", profile.headers["X-User-Agent"])
+        assertEquals("mac=00%3A1A%3A79%3AAB%3ACD%3AEF; stb_lang=en; timezone=Europe%2FLondon", profile.headers["Cookie"])
+        assertEquals("MAG250", profile.url.queryParameter("stb_type"))
+        assertEquals("SERIAL42", profile.url.queryParameter("sn"))
+        assertEquals("", profile.url.queryParameter("device_id"))
+        assertEquals("1000", profile.url.queryParameter("timestamp"))
+        assertTrue(profile.url.queryParameter("ver")!!.contains("PORTAL version: 5.3.0; API"))
+    }
+
+    @Test
+    fun `an expired token is renewed and the call retried once`() = runBlocking {
+        override = { action, bearer ->
+            if (action == "get_genres" && bearer == "Bearer TOKEN1") MockResponse(body = "Authorization failed.") else null
+        }
+        val client = client()
+        client.connect()
+        assertEquals(2, client.genres().size)
+        assertEquals(
+            listOf("handshake", "get_profile", "get_genres", "handshake", "get_profile", "get_genres"),
+            actions(),
+        )
+        assertEquals("Bearer TOKEN2", seen.last().request.headers["Authorization"])
+    }
+
+    @Test
+    fun `HTTP 401 is treated as an expired token`() = runBlocking {
+        override = { action, bearer ->
+            if (action == "create_link" && bearer == "Bearer TOKEN1") MockResponse(code = 401) else null
+        }
+        val client = client()
+        client.connect()
+        client.createLink("ffmpeg http://localhost/ch/11_")
+        assertEquals(2, actions().count { it == "create_link" })
+        assertEquals(2, actions().count { it == "handshake" })
+    }
+
+    @Test
+    fun `a second rejection is reported and not retried again`() {
+        override = { action, _ ->
+            if (action == "get_genres") MockResponse(body = "Authorization failed.") else null
+        }
+        val error = assertThrows(PortalException::class.java) { runBlocking { client().genres() } }
+        assertEquals("get_genres", error.action)
+        assertEquals(2, actions().count { it == "get_genres" })
+        assertEquals(2, actions().count { it == "handshake" })
+    }
+
+    @Test
+    fun `calls that expire together share one new token`() = runBlocking {
+        override = { action, bearer ->
+            if (action.startsWith("get_") && action != "get_profile" && bearer == "Bearer TOKEN1") {
+                MockResponse(code = 403)
+            } else {
+                null
+            }
+        }
+        val client = client()
+        client.connect()
+        listOf(async { client.genres() }, async { client.channels() }).awaitAll()
+        assertEquals(2, actions().count { it == "handshake" })
+    }
+
+    @Test
+    fun `create_link is called once, strips the prefix and logs no secrets`() = runBlocking {
+        val client = client()
+        client.connect()
+        val url = client.createLink("ffmpeg http://localhost/ch/11_")
+        assertEquals("http://cdn.example/live/SECRETPATH?play_token=abc", url)
+        assertEquals(1, actions().count { it == "create_link" })
+        val request = seen.last().request.url
+        assertEquals("itv", request.queryParameter("type"))
+        assertEquals("ffmpeg http://localhost/ch/11_", request.queryParameter("cmd"))
+
+        val everything = logs.joinToString("\n")
+        assertTrue(everything, everything.contains("action=create_link http=200"))
+        for (secret in listOf("TOKEN1", "AB:CD:EF", "SERIAL42", "SECRETPATH", "r4nd0m")) {
+            assertFalse("$secret logged:\n$everything", everything.contains(secret))
+        }
+    }
+
+    @Test
+    fun `portal errors are reported with the action name`() {
+        override = { action, _ -> if (action == "create_link") json("""{"cmd":"","error":"limit"}""") else null }
+        val error = assertThrows(PortalException::class.java) { runBlocking { client().createLink("x") } }
+        assertEquals("create_link failed: limit", error.message)
+
+        override = { action, _ -> if (action == "handshake") MockResponse(code = 404) else null }
+        val missing = assertThrows(PortalException::class.java) { runBlocking { client().connect() } }
+        assertEquals("handshake failed: HTTP 404", missing.message)
+
+        override = { action, _ ->
+            if (action == "handshake") MockResponse(body = "<html>not here</html>") else null
+        }
+        val html = assertThrows(PortalException::class.java) { runBlocking { client().connect() } }
+        assertEquals("handshake failed: The portal did not return JSON", html.message)
+    }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <color name="backdrop">#0B0B0F</color>
+    <style name="Theme.Antenna" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/backdrop</item>
+        <item name="android:colorAccent">#FF3B52</item>
+    </style>
+</resources>
