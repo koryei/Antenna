@@ -151,7 +151,8 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
         val scope = rememberCoroutineScope()
         var gridFocused by remember { mutableStateOf(false) }
         // Back from the grid goes up to the categories, however far down the list it is.
-        BackHandler(enabled = gridFocused) {
+        // With no channels there is no grid, whatever it last said about focus.
+        BackHandler(enabled = gridFocused && channel != null) {
             scope.launch {
                 filterRow.scrollToItem(filters.indexOfFirst { it.first == filter }.coerceAtLeast(0))
                 withFrameNanos {}
