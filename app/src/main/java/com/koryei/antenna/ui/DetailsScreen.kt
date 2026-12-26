@@ -32,21 +32,23 @@ import com.koryei.antenna.R
 import com.koryei.antenna.data.ProgressRow
 import com.koryei.antenna.data.Rules
 import com.koryei.antenna.data.savedKey
-import com.koryei.antenna.portal.Kind
 import com.koryei.antenna.portal.Title
+import com.koryei.antenna.portal.hasEpisodes
 
 @UnstableApi
 @Composable
 fun DetailsScreen(viewModel: AppViewModel, title: Title) {
     val saved by viewModel.saved.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
-    val series by viewModel.series.collectAsStateWithLifecycle()
+    val loaded by viewModel.series.collectAsStateWithLifecycle()
+    // Never another show's episodes, even for the moment before this one's are asked for.
+    val series = loaded.takeIf { it.seriesId == title.id } ?: SeriesState(title.id)
     val isSaved = saved.any { it.key == savedKey(title.kind, title.id) }
 
     val scenery = LocalScenery.current
     LaunchedEffect(title.id) { scenery.art = Art(title.name, title.poster) }
 
-    val movie = title.kind == Kind.MOVIE && title.episodeNumbers.isEmpty()
+    val movie = !title.hasEpisodes
     // The picture has the page; the words and what you can do sit at its foot.
     Column(
         Modifier.fillMaxSize().padding(bottom = if (movie) 52.dp else 30.dp),

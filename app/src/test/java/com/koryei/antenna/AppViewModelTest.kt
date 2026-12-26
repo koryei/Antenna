@@ -11,12 +11,16 @@ import com.koryei.antenna.screens.PretendKeystore
 import com.koryei.antenna.settings.PortalSettings
 import com.koryei.antenna.ui.AppViewModel
 import com.koryei.antenna.ui.Connection
+import com.koryei.antenna.ui.Route
+import com.koryei.antenna.ui.videoKey
 import java.util.concurrent.CopyOnWriteArrayList
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -89,5 +93,17 @@ class AppViewModelTest {
         waitUntil { viewModel.state.value.status != PlayerStatus.Loading }
         val status = viewModel.state.value.status
         assertTrue("$status", status is PlayerStatus.Reconnecting)
+    }
+
+    @Test
+    fun aShowListedUnderMoviesGetsItsEpisodesAndAPlaceForEach() {
+        val show = Title(id = "9", kind = Kind.MOVIE, name = "Show", cmd = "x", episodeNumbers = listOf(2, 1))
+        viewModel.open(Route.Details(show))
+        waitUntil { viewModel.series.value.episodes != null }
+
+        assertEquals(listOf("1", "2"), viewModel.series.value.episodes!!.map { it.series })
+        assertNotEquals(videoKey(show, "9", "1"), videoKey(show, "9", "2"))
+        // Its ID belongs to the movie library; asking the series library for it could name another show.
+        assertTrue("get_ordered_list" !in actions)
     }
 }

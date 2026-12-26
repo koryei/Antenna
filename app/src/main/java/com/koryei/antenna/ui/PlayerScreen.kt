@@ -70,7 +70,7 @@ import com.koryei.antenna.player.PlayerStatus
 import com.koryei.antenna.portal.Category
 import com.koryei.antenna.portal.Channel
 import com.koryei.antenna.portal.Episode
-import com.koryei.antenna.portal.Kind
+import com.koryei.antenna.portal.hasEpisodes
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
@@ -109,7 +109,7 @@ fun PlayerScreen(
 ) {
     val playing = state.playing ?: return
     val live = playing as? Playable.Live
-    val show = (playing as? Playable.Video)?.takeIf { it.title.kind == Kind.SERIES }
+    val show = (playing as? Playable.Video)?.takeIf { it.title.hasEpisodes }
     var choosing by remember { mutableStateOf(episodesOpen) }
     val episodes = series.episodes.orEmpty().takeIf { show != null && series.seriesId == show.title.id }.orEmpty()
     val current = episodes.indexOfFirst { show != null && Episodes.matches(it, show.episodeId, show.series) }

@@ -35,6 +35,9 @@ data class Title(
     val episodeNumbers: List<Int> = emptyList(),
 )
 
+/** A show, including one a portal lists under movies with its episode numbers on the item. */
+val Title.hasEpisodes: Boolean get() = kind == Kind.SERIES || episodeNumbers.isNotEmpty()
+
 data class TitlePage(val items: List<Title>, val page: Int, val total: Int, val pageSize: Int) {
     val hasMore: Boolean get() = items.isNotEmpty() && page * pageSize < total
 }

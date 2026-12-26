@@ -39,6 +39,7 @@ import com.koryei.antenna.portal.Programme
 import com.koryei.antenna.portal.Season
 import com.koryei.antenna.portal.Template
 import com.koryei.antenna.portal.Title
+import com.koryei.antenna.portal.hasEpisodes
 import com.koryei.antenna.settings.PortalSettings
 import com.koryei.antenna.setup.SetupServer
 import com.koryei.antenna.update.Installer
@@ -108,7 +109,7 @@ sealed interface Playable {
 }
 
 fun videoKey(title: Title, seasonId: String = "", episode: String = ""): String =
-    if (title.kind == Kind.SERIES) "series:${title.id}:$seasonId:$episode" else "vod:${title.id}"
+    if (title.hasEpisodes) "series:${title.id}:$seasonId:$episode" else "vod:${title.id}"
 
 data class AppState(
     val ready: Boolean = false,
@@ -308,7 +309,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             current.copy(stack = stack)
         }
-        if (route is Route.Details && route.title.kind == Kind.SERIES) loadSeries(route.title)
+        if (route is Route.Details && route.title.hasEpisodes) loadSeries(route.title)
         if (route == Route.Check) runCheck()
     }
 
@@ -520,7 +521,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** The episode list for whatever is playing, fetched only when the viewer opens it. No link is asked for. */
     fun openEpisodes() {
         val video = state.value.playing as? Playable.Video ?: return
-        if (video.title.kind != Kind.SERIES) return
+        if (!video.title.hasEpisodes) return
         val seasons = _series.value.takeIf { it.seriesId == video.title.id }?.seasons
         when {
             seasons == null -> loadSeries(video.title, video.seasonId)
@@ -536,11 +537,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Some portals list a show under movies with its episode numbers on the item. */
-    private suspend fun seasonsOf(portal: PortalClient, title: Title): List<Season> =
-        portal.seasons(title.id).ifEmpty {
+    private suspend fun seasonsOf(portal: PortalClient, title: Title): List<Season> {
+        val listed =
             if (title.episodeNumbers.isEmpty()) emptyList()
             else listOf(Season(title.id, "Episodes", title.cmd, title.episodeNumbers))
-        }
+        // A movie's ID means nothing to the series library, so what came on the item is all there is.
+        if (title.kind == Kind.MOVIE) return listed
+        return portal.seasons(title.id).ifEmpty { listed }
+    }
 
     fun selectSeason(index: Int) {
         val portal = client ?: return
@@ -965,7 +969,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         when (status) {
             is PlayerStatus.Failed -> recover(status.fault)
             PlayerStatus.Ended -> when (val playing = state.value.playing) {
-                is Playable.Video -> if (playing.title.kind == Kind.SERIES) offerNext(playing) else stopPlayback()
+                is Playable.Video -> if (playing.title.hasEpisodes) offerNext(playing) else stopPlayback()
                 is Playable.Live -> {
                     AppLog.w("playback ended: the server closed the stream")
                     recover(Fault.Dropped("The stream ended"))
