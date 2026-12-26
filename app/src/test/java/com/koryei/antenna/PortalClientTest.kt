@@ -119,6 +119,52 @@ class PortalClientTest {
     }
 
     @Test
+    fun `blank lines before a long channel list do not spoil it`() = runBlocking {
+        // Long enough that it cannot be mistaken for an error reply and read whole.
+        val channels = (1..200).joinToString(",") { """{"id":"$it","number":"$it","name":"Channel $it","cmd":"c"}""" }
+        override = { action, _ ->
+            if (action == "get_all_channels") {
+                MockResponse(body = "\r\n\r\n \uFEFF\n{\"js\":{\"data\":[$channels]}}")
+            } else {
+                null
+            }
+        }
+        assertEquals(200, client().channels().size)
+    }
+
+    @Test
+    fun `an expired token reported inside the reply signs in again`() = runBlocking {
+        for (reply in listOf("false", "\"Authorization failed.\"")) {
+            for (action in listOf("create_link", "get_all_channels", "get_genres")) {
+                var refused = false
+                override = { asked, _ ->
+                    if (asked == action && !refused) {
+                        refused = true
+                        json(reply)
+                    } else {
+                        null
+                    }
+                }
+                seen.clear()
+                val client = client()
+                when (action) {
+                    "create_link" -> client.createLink("x")
+                    "get_all_channels" -> client.channels()
+                    else -> client.categories(Kind.LIVE)
+                }
+                assertEquals("$action $reply", 2, actions().count { it == "handshake" })
+            }
+        }
+    }
+
+    @Test
+    fun `a channel without a guide does not sign in again`() = runBlocking {
+        override = { action, _ -> if (action == "get_short_epg") json("false") else null }
+        assertTrue(client().shortEpg("3").isEmpty())
+        assertEquals(1, actions().count { it == "handshake" })
+    }
+
+    @Test
     fun `signs in once and reads genres and channels`() = runBlocking {
         val client = client()
         client.connect()

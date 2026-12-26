@@ -74,6 +74,10 @@ class PortalClient(
     private companion object {
         const val MAX_EPISODE_PAGES = 20
         val BOM = "efbbbf".decodeHex()
+        /** Bytes. A channel list is far longer than this. */
+        const val SHORT_REPLY = 4_096L
+        /** Actions that always answer with data while the token is good. */
+        val ALWAYS_DATA = setOf("create_link", "get_all_channels", "get_genres", "get_categories", "get_ordered_list")
         val wire = Json { ignoreUnknownKeys = true }
         val PLAIN_WORD = Regex("[A-Za-z0-9_]{1,20}")
         /** A scheme at the very start, so an unknown player word is reported instead of played. */
@@ -371,7 +375,8 @@ class PortalClient(
 
     /** A whole reply at once, for the small ones. */
     private fun readJson(action: String, body: BufferedSource): JsonElement {
-        val text = body.readUtf8().removePrefix("\uFEFF").trim()
+        skipPadding(body)
+        val text = body.readUtf8().trim()
         refusal(text)
         val root = try {
             Json.parseToJsonElement(text)
@@ -385,9 +390,29 @@ class PortalClient(
             AppLog.e("action=$action parse error, no \"js\" field")
             throw PortalException(action, "Unexpected response")
         }
-        val error = (js as? JsonObject)?.text("error").orEmpty()
-        if (error.startsWith("Authorization failed", ignoreCase = true)) throw TokenRejected(error)
+        // An expired token is also reported inside the usual wrapper: as words, or as a bare `false`
+        // where data belongs. Other actions may honestly answer `false`, for a channel with no guide say.
+        val words = when (js) {
+            is JsonObject -> js.text("error")
+            is JsonPrimitive -> if (js.isString) js.content else ""
+            else -> ""
+        }
+        if (words.startsWith("Authorization failed", ignoreCase = true)) throw TokenRejected(words)
+        if (action in ALWAYS_DATA && js is JsonPrimitive && !js.isString && js.content == "false") {
+            throw TokenRejected("an empty reply")
+        }
         return js
+    }
+
+    /** Blank lines and a byte order mark, which careless PHP puts ahead of the reply. */
+    private fun skipPadding(body: BufferedSource) {
+        while (body.request(1)) {
+            when {
+                body.rangeEquals(0, BOM) -> body.skip(BOM.size.toLong())
+                body.buffer[0].toInt().toChar().isWhitespace() -> body.skip(1)
+                else -> return
+            }
+        }
     }
 
     /** The start of an error page. Redacted before cutting, so a cut cannot leave half an address. */
@@ -405,12 +430,15 @@ class PortalClient(
     /** The channel list, one value at a time. */
     @OptIn(ExperimentalSerializationApi::class)
     private fun readChannels(action: String, body: BufferedSource): List<WireChannel> {
-        if (body.rangeEquals(0, BOM)) body.skip(BOM.size.toLong())
-        // Anything that is not an object is small: a refusal or an error page.
-        if (!body.peek().readUtf8Line().orEmpty().trimStart().startsWith("{")) {
-            val text = body.readUtf8().trim()
+        skipPadding(body)
+        // A short reply is a refusal, an expired token or an error, so it gets the same checks as any other.
+        if (!body.request(SHORT_REPLY)) readJson(action, body.peek())
+        if (!body.request(1) || body.buffer[0] != '{'.code.toByte()) {
+            // Only the start is read: whatever this is, it may be far too large to hold.
+            body.request(SHORT_REPLY)
+            val text = body.buffer.readUtf8(minOf(body.buffer.size, SHORT_REPLY))
             refusal(text)
-            AppLog.e("action=$action parse error, length=${text.length} body=${snippet(text)}")
+            AppLog.e("action=$action parse error, body=${snippet(text)}")
             throw PortalException(action, "The portal did not return JSON")
         }
         val page = try {
