@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.darkColorScheme
@@ -32,8 +34,10 @@ fun AntennaTheme(content: @Composable () -> Unit) {
             onBackground = Color.White,
             onSurface = Color.White,
         ),
-        content = content,
-    )
+    ) {
+        // Text takes this colour unless told otherwise; without it the default is black.
+        CompositionLocalProvider(LocalContentColor provides Color.White, content = content)
+    }
 }
 
 /** A focusable row with the one focus style used everywhere: white ring, slight lift. */

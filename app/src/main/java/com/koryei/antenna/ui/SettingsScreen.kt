@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -79,7 +80,10 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { first.requestFocus() }
+    LaunchedEffect(Unit) {
+        withFrameNanos {} // Lazy rows exist only after the first layout.
+        first.requestFocus()
+    }
 
     fun edit(field: Field) = prompt(context, field.label, field.get(settings)) { text ->
         val updated = field.set(settings, text.trim())
