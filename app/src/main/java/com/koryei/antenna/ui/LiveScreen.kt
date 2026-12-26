@@ -21,10 +21,11 @@ fun LiveScreen(viewModel: AppViewModel, state: AppState, categoryId: String) {
         return
     }
     val rows = remember(catalogue, categoryId) {
-        val grouped = catalogue.channels.groupBy { it.genreId }
+        val grouped = catalogue.index.byGenre
         val known = catalogue.liveCategories.map { it.id }.toSet()
         val named = catalogue.liveCategories.mapNotNull { category -> grouped[category.id]?.let { category to it } }
-        val others = catalogue.channels.filter { it.genreId !in known }
+        // In the portal's order, across however many categories it never named.
+        val others = if (grouped.keys.all { it in known }) emptyList() else catalogue.channels.filter { it.genreId !in known }
         val all = if (others.isEmpty()) named else named + (Category("", "Other") to others)
         // The category chosen on Home comes first; the rest keep the portal's order.
         all.sortedBy { if (it.first.id == categoryId) 0 else 1 }

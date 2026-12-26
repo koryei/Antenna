@@ -52,7 +52,7 @@ fun HomeScreen(viewModel: AppViewModel, state: AppState) {
         return
     }
 
-    val byId = remember(catalogue.channels) { catalogue.channels.associateBy { it.id } }
+    val byId = catalogue.index.byId
     val recentChannels = recents.mapNotNull { byId[it.channelId] }
     val savedChannels = saved.filter { it.kind == Kind.LIVE.api }.mapNotNull { byId[it.itemId] }
     val savedTitles = saved.filter { it.kind != Kind.LIVE.api }.mapNotNull { storedTitle(it.payload) }

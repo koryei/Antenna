@@ -50,10 +50,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -107,13 +110,16 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
         when (filter) {
             ALL -> catalogue.channels
             MY_LIST -> catalogue.channels.filter { it.id in favourites }
-            else -> catalogue.channels.filter { it.genreId == filter }
+            else -> catalogue.index.byGenre[filter].orEmpty()
         }
     }
     var selected by rememberSaveable { mutableStateOf("") }
-    val index = channels.indexOfFirst { it.id == selected }.takeIf { it >= 0 }
-        // Start on the channel watched last.
-        ?: channels.indexOfFirst { it.id == recents.firstOrNull()?.channelId }.coerceAtLeast(0)
+    // Remembered: a list can run to tens of thousands, and the screen redraws often.
+    val index = remember(channels, selected, recents) {
+        channels.indexOfFirst { it.id == selected }.takeIf { it >= 0 }
+            // Start on the channel watched last.
+            ?: channels.indexOfFirst { it.id == recents.firstOrNull()?.channelId }.coerceAtLeast(0)
+    }
     val channel = channels.getOrNull(index)
 
     var now by remember { mutableLongStateOf(nowSeconds()) }
@@ -197,11 +203,19 @@ fun GuideScreen(viewModel: AppViewModel, state: AppState) {
                 .firstOrNull { at >= it.start && at < it.stop }
             if (chosenSlot != null) {
                 val motion = spring(dampingRatio = 0.8f, stiffness = 700f, visibilityThreshold = 0.5.dp)
-                val x by animateDpAsState(NAMES + timeline * ((chosenSlot.start - from).toFloat() / Guide.SPAN), motion, label = "x")
-                val y by animateDpAsState(24.dp + ROW * (index - first), motion, label = "y")
-                val w by animateDpAsState(timeline * ((chosenSlot.stop - chosenSlot.start).toFloat() / Guide.SPAN), motion, label = "width")
+                // Read while placing and measuring only, so the glide does not rebuild the grid each frame.
+                val x = animateDpAsState(NAMES + timeline * ((chosenSlot.start - from).toFloat() / Guide.SPAN), motion, label = "x")
+                val y = animateDpAsState(24.dp + ROW * (index - first), motion, label = "y")
+                val w = animateDpAsState(timeline * ((chosenSlot.stop - chosenSlot.start).toFloat() / Guide.SPAN), motion, label = "width")
                 Box(
-                    Modifier.offset(x, y).size(w, ROW).padding(1.5.dp)
+                    Modifier
+                        .offset { IntOffset(x.value.roundToPx(), y.value.roundToPx()) }
+                        .layout { measurable, _ ->
+                            val cell = Constraints.fixed(w.value.roundToPx().coerceAtLeast(0), ROW.roundToPx())
+                            val placeable = measurable.measure(cell)
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        }
+                        .padding(1.5.dp)
                         .background(if (gridFocused) Color.White else Translucent, RoundedCornerShape(9.dp)),
                 )
             }

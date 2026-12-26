@@ -51,6 +51,7 @@ import java.io.IOException
 import java.security.SecureRandom
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -60,6 +61,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -132,8 +135,16 @@ data class Catalogue(
     val liveCategories: List<Category> = emptyList(),
     val movieCategories: List<Category> = emptyList(),
     val seriesCategories: List<Category> = emptyList(),
-    val channels: List<Channel> = emptyList(),
-)
+    val index: ChannelIndex = ChannelIndex(),
+) {
+    val channels: List<Channel> get() = index.all
+}
+
+/** The channel list, looked up once for every screen: a provider can list tens of thousands. */
+class ChannelIndex(val all: List<Channel> = emptyList()) {
+    val byId: Map<String, Channel> = all.associateBy { it.id }
+    val byGenre: Map<String, List<Channel>> = all.groupBy { it.genreId }
+}
 
 /** One category's movies or series, loaded a page at a time. */
 data class Shelf(
@@ -200,7 +211,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val catalogue: StateFlow<Catalogue> = combine(
         library.categories(Kind.LIVE), library.categories(Kind.MOVIE), library.categories(Kind.SERIES),
-        library.channels,
+        // Indexed on the thread the list is read on, not the screen's.
+        library.channels.map(::ChannelIndex).flowOn(Dispatchers.Default),
     ) { live, movies, series, channels ->
         Catalogue(live.filter { it.id != "*" }, movies, series, channels)
     }.shared(Catalogue())

@@ -25,7 +25,7 @@ import com.koryei.antenna.portal.Kind
 fun MyListScreen(viewModel: AppViewModel, state: AppState) {
     val catalogue by viewModel.catalogue.collectAsStateWithLifecycle()
     val saved by viewModel.saved.collectAsStateWithLifecycle()
-    val byId = remember(catalogue.channels) { catalogue.channels.associateBy { it.id } }
+    val byId = catalogue.index.byId
     val channels = saved.filter { it.kind == Kind.LIVE.api }.mapNotNull { byId[it.itemId] }
     val movies = saved.filter { it.kind == Kind.MOVIE.api }.mapNotNull { storedTitle(it.payload) }
     val shows = saved.filter { it.kind == Kind.SERIES.api }.mapNotNull { storedTitle(it.payload) }

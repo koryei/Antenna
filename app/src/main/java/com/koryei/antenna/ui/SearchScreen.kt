@@ -105,10 +105,7 @@ fun SearchScreen(viewModel: AppViewModel, state: AppState) {
         val spotlight = rememberSpotlight()
         val catalogue by viewModel.catalogue.collectAsStateWithLifecycle()
         val recents by viewModel.recents.collectAsStateWithLifecycle()
-        val recent = remember(recents, catalogue.channels) {
-            val byId = catalogue.channels.associateBy { it.id }
-            recents.mapNotNull { byId[it.channelId] }
-        }
+        val recent = remember(recents, catalogue) { recents.mapNotNull { catalogue.index.byId[it.channelId] } }
         val nothing = search.channels.isEmpty() && search.movies.isEmpty() && search.shows.isEmpty()
         val spot = spotlight.spot
         CompositionLocalProvider(LocalSpotlight provides spotlight) {
