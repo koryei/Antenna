@@ -351,7 +351,13 @@ class PortalClient(
         val message = profile.text("msg")
         profileNote = "status=$status msg=$message block_msg=$blocked"
         AppLog.i("action=get_profile $profileNote")
-        if (blocked.isNotEmpty() && status != "0") throw PortalException("get_profile", blocked)
+        // 1 is a blocked box and 2 one asked to log in; either may explain itself only in `msg`.
+        val reason = when {
+            blocked.isNotEmpty() && status != "0" -> blocked
+            status == "1" || status == "2" -> message
+            else -> ""
+        }
+        if (reason.isNotEmpty()) throw PortalException("get_profile", reason)
     }
 
     private suspend fun <T> request(

@@ -441,6 +441,17 @@ class PortalClientTest {
     }
 
     @Test
+    fun `a blocked account is reported even when only msg says why`() {
+        override = { action, _ -> if (action == "get_profile") json("""{"status":1,"msg":"Subscription ended","block_msg":""}""") else null }
+        val error = assertThrows(PortalException::class.java) { runBlocking { client().connect() } }
+        assertEquals("get_profile failed: Subscription ended", error.message)
+
+        // A status with nothing said is left alone: not every portal uses the field this way.
+        override = { action, _ -> if (action == "get_profile") json("""{"status":1}""") else null }
+        runBlocking { client().connect() }
+    }
+
+    @Test
     fun `reads the short guide with either kind of time`() = runBlocking {
         override = { action, _ ->
             if (action != "get_short_epg") null
