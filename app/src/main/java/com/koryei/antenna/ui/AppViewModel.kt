@@ -357,7 +357,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** "Reload channels" in Settings: a new copy of the list, however recent the stored one is. */
-    fun reloadChannels() = connect(reload = true)
+    fun reloadChannels() {
+        // Nothing on the Settings page changes while it happens, which invites pressing again.
+        Toast.makeText(app, "Reloading channels…", Toast.LENGTH_SHORT).show()
+        connect(reload = true)
+    }
 
     fun connect(reload: Boolean = false) {
         val settings = state.value.settings
