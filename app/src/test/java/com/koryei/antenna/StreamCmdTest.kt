@@ -18,6 +18,14 @@ class StreamCmdTest {
     }
 
     @Test
+    fun `strips the player names portals put before an address`() {
+        val url = "http://h.example/live/1.ts"
+        for (player in listOf("ffrt", "ffrt2", "ffrt3", "ffrt4", "solution", "ext", "FFRT ffmpeg")) {
+            assertEquals(player, url, StreamCmd.stripPrefix("$player $url"))
+        }
+    }
+
+    @Test
     fun `only strips whole leading words`() {
         assertEquals("http://h.example/ffmpeg auto", StreamCmd.stripPrefix("http://h.example/ffmpeg auto"))
         assertEquals("autostream://x", StreamCmd.stripPrefix("autostream://x"))

@@ -76,6 +76,8 @@ class PortalClient(
         val BOM = "efbbbf".decodeHex()
         val wire = Json { ignoreUnknownKeys = true }
         val PLAIN_WORD = Regex("[A-Za-z0-9_]{1,20}")
+        /** A scheme at the very start, so an unknown player word is reported instead of played. */
+        val ADDRESS = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
     }
 
     /** handshake followed by get_profile. */
@@ -205,7 +207,7 @@ class PortalClient(
         if (error.isNotEmpty()) throw PortalException("create_link", error)
 
         val url = StreamCmd.stripPrefix(js.text("cmd"))
-        if (!url.contains("://")) {
+        if (!ADDRESS.containsMatchIn(url)) {
             // Only a plain word is repeated back: anything else may be an address.
             val word = url.substringBefore(' ')
             val problem = when {

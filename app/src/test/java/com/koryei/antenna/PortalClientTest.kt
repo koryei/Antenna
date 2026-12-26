@@ -250,6 +250,15 @@ class PortalClientTest {
     }
 
     @Test
+    fun `an unknown player word is an error, not an address`() {
+        override = { action, _ ->
+            if (action == "create_link") json("""{"cmd":"newplayer http://h.example/1.ts"}""") else null
+        }
+        val error = assertThrows(PortalException::class.java) { runBlocking { client().createLink("x") } }
+        assertEquals("create_link failed: unsupported command \"newplayer\"", error.message)
+    }
+
+    @Test
     fun `portal errors are reported with the action name`() {
         override = { action, _ -> if (action == "create_link") json("""{"cmd":"","error":"limit"}""") else null }
         val error = assertThrows(PortalException::class.java) { runBlocking { client().createLink("x") } }
