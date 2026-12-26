@@ -387,6 +387,15 @@ class PortalClientTest {
     }
 
     @Test
+    fun `zero timestamps give way to the times in words`() = runBlocking {
+        override = { action, _ ->
+            if (action != "get_short_epg") null
+            else json("""[{"name":"Show","start_timestamp":0,"stop_timestamp":"0","time":"2026-01-01 11:00:00","time_to":"2026-01-01 12:00:00"}]""")
+        }
+        assertEquals(1_767_265_200L, client().shortEpg("3").single().start)
+    }
+
+    @Test
     fun `reads the short guide with either kind of time`() = runBlocking {
         override = { action, _ ->
             if (action != "get_short_epg") null

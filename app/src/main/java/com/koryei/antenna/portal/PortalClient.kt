@@ -123,9 +123,12 @@ class PortalClient(
     suspend fun shortEpg(channelId: String, size: Int = 4): List<Programme> {
         val js = authorized("itv", "get_short_epg", listOf("ch_id" to channelId, "size" to "$size"))
         val items = js as? JsonArray ?: return emptyList()
+        // Some portals send zero for the timestamps and give the times in words only.
+        fun JsonObject.time(stamp: String, words: String) =
+            text(stamp).toLongOrNull()?.takeIf { it > 0 } ?: parseTime(text(words))
         return items.filterIsInstance<JsonObject>().mapNotNull {
-            val start = it.text("start_timestamp").toLongOrNull() ?: parseTime(it.text("time"))
-            val stop = it.text("stop_timestamp").toLongOrNull() ?: parseTime(it.text("time_to"))
+            val start = it.time("start_timestamp", "time")
+            val stop = it.time("stop_timestamp", "time_to")
             if (start == null || stop == null || stop <= start) return@mapNotNull null
             Programme(start, stop, it.text("name"), it.text("descr"))
         }.sortedBy { it.start }
