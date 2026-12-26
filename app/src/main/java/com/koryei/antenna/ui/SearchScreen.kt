@@ -114,6 +114,9 @@ fun SearchScreen(viewModel: AppViewModel, state: AppState) {
                 val (heading, detail) = when {
                     nothing && search.query.isBlank() -> "Find something to watch" to "Channels appear as you type. Films and shows join them from the third letter."
                     nothing && search.searching -> "Searching…" to ""
+                    // Below three letters only channels have been looked through.
+                    nothing && search.query.trim().length < 3 ->
+                        "No channel called “${search.query.trim()}”" to "Films and shows are searched from the third letter."
                     nothing -> "Nothing called “${search.query.trim()}”" to "Try fewer letters, or another word from the name."
                     spot is Spot.Live -> spot.channel.name to "Channel ${spot.channel.number}"
                     spot is Spot.Video -> spot.title.name to spot.title.meta().filter { it.isNotBlank() }.joinToString("  ·  ")
