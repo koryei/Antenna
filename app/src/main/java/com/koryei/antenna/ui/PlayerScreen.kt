@@ -113,7 +113,8 @@ fun PlayerScreen(
     var choosing by remember { mutableStateOf(episodesOpen) }
     val episodes = series.episodes.orEmpty().takeIf { show != null && series.seriesId == show.title.id }.orEmpty()
     val current = episodes.indexOfFirst { show != null && Episodes.matches(it, show.episodeId, show.series) }
-    var chosen by remember(episodes) { mutableIntStateOf(current.coerceAtLeast(0)) }
+    // Back to the episode that is on when the countdown moves to another.
+    var chosen by remember(episodes, current) { mutableIntStateOf(current.coerceAtLeast(0)) }
     val focus = remember { FocusRequester() }
     var touches by remember { mutableIntStateOf(0) }
     var showInfo by remember { mutableStateOf(true) }
