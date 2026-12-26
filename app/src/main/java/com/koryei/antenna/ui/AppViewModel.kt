@@ -196,6 +196,9 @@ private const val ASK_AFTER_CHECK_MS = 7 * DAY_MS
 private const val COUNTDOWN_SECONDS = 10
 private const val MAX_UNATTENDED = 3
 
+/** How many channels' guide listings are held in memory. */
+private const val MOST_LISTINGS = 200
+
 /** How long a phone setup code stays good. */
 private const val PHONE_SETUP_MS = 10 * 60_000L
 
@@ -603,15 +606,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun loadListings(channelIds: List<String>, from: Long, until: Long) {
         listingJob?.cancel()
         listingJob = viewModelScope.launch {
-            suspend fun show(id: String) {
-                val listing = library.listing(id, from)
-                // Scrolling through thousands of channels must not keep them all.
-                _listings.update { (if (it.size > 200) emptyMap() else it) + (id to listing) }
+            suspend fun show(ids: List<String>) {
+                val read = ids.associateWith { library.listing(it, from) }
+                // Scrolling through thousands of channels must not keep them all, only those on screen.
+                _listings.update { kept ->
+                    (if (kept.size > MOST_LISTINGS) kept.filterKeys { it in channelIds } else kept) + read
+                }
             }
-            channelIds.forEach { show(it) }
+            show(channelIds)
             val portal = client ?: return@launch
             delay(600)
-            channelIds.forEach { if (library.refreshListing(portal, it, until)) show(it) }
+            channelIds.forEach { if (library.refreshListing(portal, it, until)) show(listOf(it)) }
         }
     }
 
