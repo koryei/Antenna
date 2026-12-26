@@ -224,6 +224,9 @@ class StreamPlayer(context: Context, http: OkHttpClient) {
             player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
         player.stop()
         player.clearMediaItems()
+        // With nothing loaded, nothing is paused. The player starts out "not playing", and keeps a pause
+        // from the last film, either of which would pass for the viewer having paused the next one.
+        player.playWhenReady = true
     }
 
     fun release() {

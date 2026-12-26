@@ -1,0 +1,93 @@
+package com.koryei.antenna
+
+import android.os.Looper
+import androidx.media3.common.util.UnstableApi
+import com.koryei.antenna.log.AppLog
+import com.koryei.antenna.log.Redactor
+import com.koryei.antenna.player.PlayerStatus
+import com.koryei.antenna.portal.Kind
+import com.koryei.antenna.portal.Title
+import com.koryei.antenna.screens.PretendKeystore
+import com.koryei.antenna.settings.PortalSettings
+import com.koryei.antenna.ui.AppViewModel
+import com.koryei.antenna.ui.Connection
+import java.util.concurrent.CopyOnWriteArrayList
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** The app's own logic against an invented portal. */
+@UnstableApi
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class AppViewModelTest {
+    private val server = MockWebServer()
+    private val actions = CopyOnWriteArrayList<String>()
+    private val previousSink = AppLog.sink
+    private lateinit var viewModel: AppViewModel
+
+    @Before
+    fun setUp() {
+        AppLog.sink = { _, _ -> }
+        PretendKeystore.install()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val action = request.url.queryParameter("action").orEmpty()
+                actions.add(action)
+                val js = when (action) {
+                    "handshake" -> """{"token":"T"}"""
+                    "get_profile" -> """{"status":0}"""
+                    "get_genres", "get_categories" -> "[]"
+                    "get_all_channels" -> """{"data":[]}"""
+                    "create_link" -> return MockResponse(code = 502)
+                    else -> return MockResponse(code = 404)
+                }
+                return MockResponse(body = """{"js":$js}""")
+            }
+        }
+        server.start()
+        viewModel = AppViewModel(RuntimeEnvironment.getApplication() as AntennaApp)
+        waitUntil { viewModel.state.value.ready }
+        viewModel.saveSettings {
+            PortalSettings(portalUrl = server.url("/c/").toString(), mac = "00:1A:79:00:00:00")
+        }
+        viewModel.connect()
+        waitUntil { viewModel.state.value.connection == Connection.Online }
+    }
+
+    @After
+    fun tearDown() {
+        viewModel.stopPlayback()
+        viewModel.stream.release()
+        server.close()
+        AppLog.sink = previousSink
+        Redactor.clear()
+    }
+
+    private fun waitUntil(done: () -> Boolean) {
+        repeat(500) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (done()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("timed out; requests: $actions, state: ${viewModel.state.value.status}")
+    }
+
+    @Test
+    fun theFirstFilmIsTriedAgainAfterAPassingServerError() {
+        viewModel.playMovie(Title(id = "1", kind = Kind.MOVIE, name = "Film", cmd = "x"))
+        waitUntil { viewModel.state.value.status != PlayerStatus.Loading }
+        val status = viewModel.state.value.status
+        assertTrue("$status", status is PlayerStatus.Reconnecting)
+    }
+}
