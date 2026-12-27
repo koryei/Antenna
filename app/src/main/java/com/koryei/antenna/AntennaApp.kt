@@ -38,6 +38,9 @@ class AntennaApp : Application(), SingletonImageLoader.Factory {
             .build()
     }
 
+    /** Set once the app has opened, so that the intro plays for one start of the app only. */
+    var opened = false
+
     /** The viewer's User-Agent, filled in once signed in. Logos and posters are asked for with it too. */
     @Volatile
     var imageUserAgent: String = IdentityDefaults.USER_AGENT

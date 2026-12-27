@@ -99,6 +99,10 @@ fun SettingsScreen(
     version: String,
     onUpdates: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
+    sound: Boolean,
+    onSound: (Boolean) -> Unit,
+    onWalkthrough: () -> Unit,
+    onCredits: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -175,6 +179,15 @@ fun SettingsScreen(
                 ) { onChange { it.copy(openLastChannel = !it.openLastChannel) } }
             }
             item {
+                SettingRow("How to use Antenna", "", Modifier.restorable("walkthrough").tells("Plays the walkthrough shown on the first start."), onWalkthrough)
+            }
+            item {
+                SettingRow(
+                    "Opening sound", if (sound) "On" else "Off",
+                    Modifier.restorable("sound").tells("The sound of the intro and of the walkthrough's voice."),
+                ) { onSound(!sound) }
+            }
+            item {
                 SettingRow(
                     "Check for updates", if (updates) "Ask me first" else "Off",
                     Modifier.restorable("updates").tells("Asks about once a week. Nothing is requested until you say yes."),
@@ -182,6 +195,9 @@ fun SettingsScreen(
             }
             item {
                 SettingRow("Update now", "", Modifier.restorable("updateNow").tells("Asks GitHub for the latest release."), onCheckUpdate)
+            }
+            item {
+                SettingRow("Credits", "", Modifier.restorable("credits").tells("Who made the pictures, sounds and typeface in Antenna."), onCredits)
             }
 
             item { Heading("Device details") }

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
@@ -37,6 +38,8 @@ import com.koryei.antenna.portal.Kind
 import com.koryei.antenna.portal.PortalClient
 import com.koryei.antenna.portal.PortalUrl
 import com.koryei.antenna.settings.PortalSettings
+import com.koryei.antenna.settings.WelcomePreference
+import com.koryei.antenna.ui.AppViewModel
 import com.koryei.antenna.update.UpdatePreference
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +55,7 @@ import org.robolectric.Shadows.shadowOf
  */
 @OptIn(ExperimentalRoborazziApi::class, DelicateCoilApi::class)
 @UnstableApi
-class Stage(private val rule: ComposeTestRule) : AutoCloseable {
+class Stage(private val rule: ComposeTestRule, welcomed: Boolean = true) : AutoCloseable {
     val app: AntennaApp = RuntimeEnvironment.getApplication() as AntennaApp
     val portal = InventedPortal()
     private var scenario: ActivityScenario<MainActivity>? = null
@@ -61,6 +64,9 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
     init {
         forgetLastApplication()
         PretendKeystore.install()
+        // Most walks through the app start past the intro and the walkthrough.
+        app.opened = welcomed
+        WelcomePreference(app).walkthroughSeen = welcomed
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         // Pictures are drawn without a graphics chip here, so bitmaps must live in ordinary memory.
         // Robolectric's ImageDecoder crashes when two pictures are decoded at once, hence the older one, singly.
@@ -116,9 +122,18 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
         }
     }
 
-    fun open() {
-        scenario = ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }
+    /** The open app's own state, for what a picture cannot say. */
+    val viewModel: AppViewModel get() = ViewModelProvider(checkNotNull(activity))[AppViewModel::class.java]
+
+    /** Sent to the background and brought back. */
+    fun leaveAndReturn() {
+        checkNotNull(scenario).moveToState(Lifecycle.State.CREATED).moveToState(Lifecycle.State.RESUMED)
         settle()
+    }
+
+    fun open(settled: Boolean = true) {
+        scenario = ActivityScenario.launch(MainActivity::class.java).onActivity { activity = it }
+        if (settled) settle()
     }
 
     /** One composable alone, for screens that need a player nobody has here. */
@@ -212,6 +227,20 @@ class Stage(private val rule: ComposeTestRule) : AutoCloseable {
             settle(1)
         }
         if (!briefly) settle(8)
+        val folder = System.getProperty("antenna.screens") ?: error("run with -Pscreens")
+        captureScreenRoboImage(File(folder, "$name.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
+    }
+
+    /** Moves the screen's clock on in small steps, for what is timed. */
+    fun pass(ms: Int) = repeat(ms / 100) {
+        Thread.sleep(4)
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.mainClock.advanceTimeBy(100)
+        rule.waitForIdle()
+    }
+
+    /** The screen as it is, without waiting for anything. */
+    fun shootNow(name: String) {
         val folder = System.getProperty("antenna.screens") ?: error("run with -Pscreens")
         captureScreenRoboImage(File(folder, "$name.png").path, RoborazziOptions(taskType = RoborazziTaskType.Record))
     }

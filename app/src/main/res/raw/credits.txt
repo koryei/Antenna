@@ -1,0 +1,185 @@
+# Films
+
+The film posters and the film playing in the walkthrough are open movies by the Blender Foundation and Blender Studio. They are used under Creative Commons Attribution, and are not endorsed by their makers.
+
+CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Big Buck Bunny poster
+(c) copyright Blender Foundation / peach.blender.org  ·  CC BY 3.0
+https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg
+
+Sintel poster
+(c) copyright Blender Foundation / durian.blender.org  ·  CC BY 3.0
+https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg
+
+Tears of Steel poster
+(CC) Blender Foundation / Project Mango  ·  CC BY 3.0
+https://commons.wikimedia.org/wiki/File:Tos-poster.png
+
+Cosmos Laundromat poster
+Andy Goralczyk and the Blender Foundation  ·  CC BY 4.0
+https://commons.wikimedia.org/wiki/File:CosmosLaundromatPoster.jpg
+
+Elephants Dream poster
+Bassam Kurdali, Andy Goralczyk, and the Blender Foundation  ·  CC BY 4.0
+https://commons.wikimedia.org/wiki/File:ElephantsDreamPoster.jpg
+
+Spring poster
+Francesco Siddi  ·  CC BY 4.0
+https://commons.wikimedia.org/wiki/File:Spring2019PillarPosterBlender.jpg
+
+Charge poster
+Blender Studio  ·  CC BY 4.0
+https://commons.wikimedia.org/wiki/File:Charge-movie_poster.jpg
+
+Coffee Run, a frame made into a poster
+Blender Foundation  ·  CC BY 4.0
+https://commons.wikimedia.org/wiki/File:Coffee_Run_-_screenshot-Location_01_Outisde-Run_1-coffee.png
+
+Film playing in the player: 32 seconds of Tears of Steel from 0:25, picture only
+(CC) Blender Foundation, mango.blender.org  ·  CC BY 3.0
+https://commons.wikimedia.org/wiki/File:Tears_of_Steel_1080p.webm
+
+Changes: posters cropped and resized (the sponsor strip was cut from the foot of Big Buck Bunny, Sintel and Tears of Steel); a title was set on the Coffee Run frame; the footage was scaled, given black bars and shown as still pictures.
+
+# Voice
+
+The walkthrough is read by a synthetic voice, a blend of two voices of the Kokoro-82M v1.0 speech model by hexgrad (Apache License 2.0). No person was recorded or cloned.
+https://huggingface.co/hexgrad/Kokoro-82M
+https://www.apache.org/licenses/LICENSE-2.0
+
+# Intro sound
+
+Made for Antenna. Layers in the big hits were rendered with earshot by Leonxlnx (MIT licence), which learned them from public-domain (CC0) recordings by:
+BigSoundBank; Karoryfer Samples (Big Rusty Drums); lorenzgillner, Electroviolence, Fission9, BBQGiraffe, dmstudio, noirenex, captainbenwick and DaniloSFX (Freesound); Versilian Studios (VSCO-2 CE and VCSL).
+https://github.com/Leonxlnx/earshot
+
+# Photographs
+
+From StockSnap, each under CC0 1.0 (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+Cropped and resized; names were set on channel pictures and show posters; the room was squared up and a maker's name removed from the television; the remote was cut from its background. Channel, show and programme names are invented.
+
+The room and television: Travel Adventures, stocksnap.io/photo/hotel-room-DGBAEIS339
+The remote: 50Fish, stocksnap.io/photo/remote-control-XXNJAOGTCN
+Harbour One: Sergei Gussev, stocksnap.io/photo/sunset-boat-YYLZCMYXXF
+Meridian News channel picture: Sawyer Bengtson, stocksnap.io/photo/architecture-building-0GZ83DHBCE
+Lumen Cinema: David Straight, stocksnap.io/photo/seat-number-K6FFR9WB9O
+Fjord Sport: Matt Moloney, stocksnap.io/photo/sport-athletic-LA1RFY2SUR
+Atlas Nature: Sergei Gussev, stocksnap.io/photo/reflection-sunset-FKFLEMQCTL
+Kite: Fernando Arcos, stocksnap.io/photo/balloons-party-DNWA3H3LCU
+
+Parallel Drama: Radek Grzybowski, stocksnap.io/photo/theatre-show-M46KG27B0X
+Civic 24: The Building Envelope, stocksnap.io/photo/curved-building-KK3UEPZQKV
+Velo Racing: Burst, stocksnap.io/photo/cycling-city-E5BW2K6ZYK
+Orchard Food: Healthy Living, stocksnap.io/photo/healthy-food-XX4CZQJUXY
+Polar Documentary: Marina Pershina, stocksnap.io/photo/winter-field-01JALZPYF0
+Static Music: Lee Campbell, stocksnap.io/photo/vinyl-music-UDGX4CW0GN
+Ember Classics: Studio 7042, stocksnap.io/photo/helios-analog-ZCIZ1AWXTC
+Northline Weather: Ian Livesey, stocksnap.io/photo/marsh-wetland-UEFZQP1GDK
+
+The Kiln poster: Quino Al, stocksnap.io/photo/art-clay-5AGZX1ZSDQ
+Relay poster: Afta Putta Gunawan, stocksnap.io/photo/retro-music-3HMPEOIMRC
+Fieldnotes poster: Sergei Gussev, stocksnap.io/photo/winding-misty-EKMZFZZPMC
+Blackwater Pier poster: Sergei Gussev, stocksnap.io/photo/sea-water-WVUTAC55B0
+Meridian Line poster and pictures: Justin Hamilton, stocksnap.io/photo/tram-vehicles-17LILFLU20
+Live picture (city at night): SARAH WILLIAMS, stocksnap.io/photo/architecture-building-E6Y84OTFG5
+Live picture (sailing): Sergei Gussev, stocksnap.io/photo/boat-sea-Y6DTYPUCZD
+Live picture (lake): Sergei Gussev, stocksnap.io/photo/tree-lake-VGBUM8QAAF
+
+# Typeface
+
+Archivo, by the Archivo Project Authors, under the SIL Open Font License 1.1, reproduced below.
+
+Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+http://scripts.sil.org/OFL
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded, 
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.

@@ -27,6 +27,20 @@ colour of its logo.
 The typeface is Archivo, by the Archivo Project Authors, under the SIL Open Font License
 (`licenses/Archivo-OFL.txt`).
 
+The walkthrough shows open movies by the Blender Foundation and Blender Studio (CC BY) and public-domain
+photographs, and its voice is synthetic. Every credit is in
+[`app/src/main/res/raw/credits.txt`](app/src/main/res/raw/credits.txt), which the app shows under Settings → Credits.
+
+## First start and opening
+
+The app opens with a short intro: in full on the first start of the day, and from its big hit onwards on later
+starts. Any key skips it. It does not play again when you come back to an app that is still running.
+
+On a new install, a walkthrough follows: how to connect your provider, what the remote does and what is in the
+app, read aloud, one page at a time. It moves on by itself; OK or Right goes on, Left goes back, and Back leaves
+for Settings. **Settings → How to use Antenna** plays it again. **Opening sound** silences both, and **Credits**
+says who made the pictures, sounds and typeface.
+
 ## Remote
 
 | Where | Key | Action |
