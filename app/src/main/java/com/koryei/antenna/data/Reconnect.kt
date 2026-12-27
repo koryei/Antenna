@@ -62,7 +62,7 @@ object Faults {
     }
 
     private val REFUSALS = listOf("Authorization failed", "Access denied", "HTTP 401", "HTTP 403", "rejected a new token")
-    private val NOT_A_PORTAL = listOf("did not return JSON", "Unexpected response", "portal URL is not valid")
+    private val NOT_A_PORTAL = listOf("did not return JSON", "Unexpected response", "portal address is not valid")
 
     fun player(errorCode: Int, httpStatus: Int?, errorName: String): Fault {
         if (httpStatus != null) return http(httpStatus)

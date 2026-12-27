@@ -58,7 +58,7 @@ private class Field(
 
 private val portalFields = listOf(
     Field(
-        "Portal URL", { it.portalUrl },
+        "Portal address", { it.portalUrl },
         { s, v -> if (v.isEmpty() || PortalUrl.normalize(v) != null) s.copy(portalUrl = v) else null },
         help = { s -> PortalUrl.normalize(s.portalUrl)?.let { "Will call ${it.load}" } }, about = "The address your provider gave you. It often ends in /c/."),
     Field(
@@ -113,7 +113,7 @@ fun SettingsScreen(
 
     val connect = {
         if (settings.isComplete) onDone()
-        else Toast.makeText(context, "Enter the portal URL and MAC address first", Toast.LENGTH_LONG).show()
+        else Toast.makeText(context, "Enter the portal address and MAC address first", Toast.LENGTH_LONG).show()
     }
 
     var about by remember { mutableStateOf("") }
