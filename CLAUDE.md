@@ -31,5 +31,9 @@ computer: they say nothing about speed, video or a real television.
   categories and a held Up or Down pages; no hint on screen says so, which the Doop design should.
 - Licence: MIT. Release builds are signed with the owner's own key, kept outside git
   (`keystore.properties`, ignored); a build without it falls back to the debug key and must not be published.
-- Then: `DESIGN.md`, and a short opening animation with sound built from the mark. It must be skippable,
-  never delay loading, and not replay when the app is resumed.
+- `feat/intro-and-walkthrough`, on top of `fix/review-findings-2`, adds the approved intro and first-run walkthrough,
+  and a Credits page. Decided: full intro on the first start of the day, the cut from the hit after that; the
+  walkthrough is pages in the app with the approved narration at 1.3x, no music; "Portal address", not "Portal URL".
+  Its pictures and voice are cut from the approved film by a script kept with the film, outside git. A changed screen
+  means a re-shot picture. Not yet seen on a real television.
+- Then: `DESIGN.md`.

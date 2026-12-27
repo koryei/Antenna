@@ -31,9 +31,13 @@ import com.koryei.antenna.ui.PhoneScreen
 import com.koryei.antenna.ui.PhoneState
 import com.koryei.antenna.ui.Playable
 import com.koryei.antenna.ui.PlayerScreen
+import com.koryei.antenna.ui.Route
 import com.koryei.antenna.ui.Scenery
 import com.koryei.antenna.ui.SceneryLayer
 import com.koryei.antenna.ui.SeriesState
+import com.koryei.antenna.ui.WalkthroughScreen
+import com.koryei.antenna.ui.walkthroughPages
+import com.koryei.antenna.settings.WelcomePreference
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import org.junit.After
@@ -136,6 +140,35 @@ class Asked : Sitting() {
         stage.signIn(askAboutUpdates = true)
         stage.open()
         stage.shoot("update")
+    }
+}
+
+/** A few pages of the walkthrough, each held part of the way through. */
+@UnstableApi
+class ShownRound : Sitting() {
+    @Test fun pages() {
+        for ((name, at) in listOf("welcome" to 1_200, "t1" to 100, "arrows" to 100, "hold" to 2_100, "words" to 2_100, "back" to 1_100, "enjoy" to 6_000)) {
+            val page = walkthroughPages.first { it.name == name }
+            // The clock is held from the start, or it would run to the end of the page by itself.
+            rule.mainClock.autoAdvance = false
+            stage.show { AntennaTheme { WalkthroughScreen({}, pages = listOf(page)) } }
+            stage.pass(at)
+            stage.shootNow("walk-$name")
+            rule.mainClock.autoAdvance = true
+        }
+    }
+}
+
+@UnstableApi
+class Credited : Sitting() {
+    @Test fun credits() {
+        WelcomePreference(stage.app).walkthroughSeen = true
+        stage.open()
+        // Its row is far down the list, so the page is asked for directly.
+        rule.runOnUiThread { stage.viewModel.open(Route.Credits) }
+        stage.settle()
+        stage.press(DOWN, DOWN, DOWN)
+        stage.shoot("credits")
     }
 }
 

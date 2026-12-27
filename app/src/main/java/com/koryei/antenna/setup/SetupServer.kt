@@ -50,7 +50,7 @@ class SetupServer(
 
     /** Secrets already on the TV are never put into the page. */
     private val inputs = listOf(
-        Input("portalUrl", "Portal URL"),
+        Input("portalUrl", "Portal address"),
         Input("mac", "MAC address"),
         Input("model", "STB model", current.model),
         Input("timezone", "Timezone", current.timezone),
@@ -188,9 +188,9 @@ class SetupServer(
         val portalUrl = value("portalUrl")
         val mac = value("mac")
         val problem = when {
-            portalUrl.isEmpty() && current.portalUrl.isEmpty() -> "Enter the portal URL."
+            portalUrl.isEmpty() && current.portalUrl.isEmpty() -> "Enter the portal address."
             mac.isEmpty() && current.mac.isEmpty() -> "Enter the MAC address."
-            portalUrl.isNotEmpty() && PortalUrl.normalize(portalUrl) == null -> "That is not a valid portal URL."
+            portalUrl.isNotEmpty() && PortalUrl.normalize(portalUrl) == null -> "That is not a valid portal address."
             mac.isNotEmpty() && normalizeMac(mac) == null -> "A MAC address has 12 characters, 0-9 and A-F."
             value("timezone").isNotEmpty() && !isTimezone(value("timezone")) ->
                 "That timezone is not one the TV knows. Write it like Europe/London."

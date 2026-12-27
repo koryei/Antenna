@@ -47,7 +47,7 @@ class PortalClient(
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private val endpoint = PortalUrl.normalize(settings.portalUrl)
-        ?: throw PortalException("setup", "The portal URL is not valid")
+        ?: throw PortalException("setup", "The portal address is not valid")
     private val template = Template(settings, clock)
     private val authLock = Mutex()
     private val zone: TimeZone = TimeZone.getTimeZone(settings.timezone)

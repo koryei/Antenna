@@ -40,7 +40,9 @@ import com.koryei.antenna.portal.Season
 import com.koryei.antenna.portal.Template
 import com.koryei.antenna.portal.Title
 import com.koryei.antenna.portal.hasEpisodes
+import com.koryei.antenna.settings.Opening
 import com.koryei.antenna.settings.PortalSettings
+import com.koryei.antenna.settings.WelcomePreference
 import com.koryei.antenna.setup.SetupServer
 import com.koryei.antenna.update.Installer
 import com.koryei.antenna.update.Release
@@ -84,6 +86,8 @@ sealed interface Route {
     data object Check : Route { override val key = "check" }
     data object Phone : Route { override val key = "phone" }
     data object Guide : Route { override val key = "guide" }
+    data object Walkthrough : Route { override val key = "walkthrough" }
+    data object Credits : Route { override val key = "credits" }
 }
 
 sealed interface Connection {
@@ -127,6 +131,8 @@ data class AppState(
     val nowNext: Pair<Programme?, Programme?> = null to null,
     val captions: CaptionState = CaptionState(),
     val audio: AudioState = AudioState(),
+    /** The intro, while it is over the app. */
+    val opening: Opening? = null,
 ) {
     val route: Route get() = stack.last()
 }
@@ -206,8 +212,10 @@ private const val PHONE_SETUP_MS = 10 * 60_000L
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AntennaApp
     private val library = app.library
+    private val welcome = WelcomePreference(app)
 
-    private val _state = MutableStateFlow(AppState())
+    // Decided here and now, so the first thing drawn is already the intro.
+    private val _state = MutableStateFlow(AppState(opening = openingForThisStart()))
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private fun <T> Flow<T>.shared(initial: T) = stateIn(viewModelScope, SharingStarted.Eagerly, initial)
@@ -242,6 +250,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateChecks = MutableStateFlow(updatePreference.enabled)
     val updateChecks: StateFlow<Boolean> = _updateChecks.asStateFlow()
     val version: String = Installer.installedVersion(app)
+
+    private val _sound = MutableStateFlow(welcome.sound)
+    /** Whether the intro and the walkthrough are heard. */
+    val sound: StateFlow<Boolean> = _sound.asStateFlow()
 
     private val _check = MutableStateFlow(CheckState())
     val check: StateFlow<CheckState> = _check.asStateFlow()
@@ -286,12 +298,48 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     ready = true,
                     settings = settings,
-                    stack = if (settings.isComplete) listOf(Route.Home) else listOf(Route.Settings),
+                    stack = firstScreens(settings),
                 )
             }
             openLastPending = settings.openLastChannel
             if (settings.isComplete) connect()
         }
+    }
+
+    /** A new install is shown round first; anyone who has set the app up already knows it. */
+    private fun firstScreens(settings: PortalSettings): List<Route> = when {
+        settings.isComplete -> listOf(Route.Home)
+        welcome.walkthroughSeen -> listOf(Route.Settings)
+        else -> listOf(Route.Settings, Route.Walkthrough)
+    }
+
+    // The intro and the walkthrough
+
+    /** Once for each start of the app, so coming back to it never replays the intro. */
+    private fun openingForThisStart(): Opening? {
+        if (app.opened) return null
+        app.opened = true
+        return welcome.opening()
+    }
+
+    /** The intro's first picture is on the screen. */
+    fun openingShown() {
+        if (state.value.opening == Opening.Full) welcome.fullIntroShown()
+    }
+
+    /** A key was pressed, or the intro is over: it fades out. */
+    fun leaveOpening() = _state.update { if (it.opening == null) it else it.copy(opening = Opening.Leaving) }
+
+    fun endOpening() = _state.update { it.copy(opening = null) }
+
+    fun leaveWalkthrough() {
+        welcome.walkthroughSeen = true
+        back()
+    }
+
+    fun setSound(on: Boolean) {
+        welcome.sound = on
+        _sound.value = on
     }
 
     /**
@@ -319,7 +367,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val stack = when (route) {
                 // Tabs replace each other; Back from any of them returns Home.
                 Route.Home -> listOf(Route.Home)
-                is Route.Details, Route.Settings, Route.Check, Route.Phone -> current.stack + route
+                is Route.Details, Route.Settings, Route.Check, Route.Phone, Route.Walkthrough, Route.Credits ->
+                    current.stack + route
                 else -> listOf(Route.Home, route)
             }
             current.copy(stack = stack)
@@ -398,7 +447,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         app.imageUserAgent = Template(settings, System::currentTimeMillis).fill(settings.userAgent)
         library.adopt("${PortalUrl.normalize(settings.portalUrl)?.load} ${settings.mac}".hashCode().toString())
         portal.connect()
-        if (openLastPending) openLast()
+        // Never under the intro: many television chips can decode only one video at a time.
+        if (openLastPending) viewModelScope.launch {
+            state.first { it.opening == null }
+            openLast()
+        }
         library.refreshLive(portal, reload)
         // A row that asked during a failed try is asked again now that the portal answers.
         _shelves.update { shelves -> shelves.filterValues { it.error == null } }
@@ -411,6 +464,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Starts the channel watched last time, if the viewer is still waiting on the first screen. */
     private suspend fun openLast() {
+        if (!openLastPending) return
         openLastPending = false
         val channels = library.channels.first()
         val last = Rules.lastChannel(library.recents.first().map { it.channelId }, "", channels) ?: return

@@ -27,6 +27,20 @@ colour of its logo.
 The typeface is Archivo, by the Archivo Project Authors, under the SIL Open Font License
 (`licenses/Archivo-OFL.txt`).
 
+The walkthrough shows open movies by the Blender Foundation and Blender Studio (CC BY) and public-domain
+photographs, and its voice is synthetic. Every credit is in
+[`app/src/main/res/raw/credits.txt`](app/src/main/res/raw/credits.txt), which the app shows under Settings → Credits.
+
+## First start and opening
+
+The app opens with a short intro: in full on the first start of the day, and from its big hit onwards on later
+starts. Any key skips it. It does not play again when you come back to an app that is still running.
+
+On a new install, a walkthrough follows: how to connect your provider, what the remote does and what is in the
+app, read aloud, one page at a time. It moves on by itself; OK or Right goes on, Left goes back, and Back leaves
+for Settings. **Settings → How to use Antenna** plays it again. **Opening sound** silences both, and **Credits**
+says who made the pictures, sounds and typeface.
+
 ## Remote
 
 | Where | Key | Action |
@@ -74,7 +88,7 @@ colour; they cannot show speed, video or how a real television looks.
 
 ## Settings and privacy
 
-Portal URL, MAC and device IDs are typed on the device and stored encrypted (AES-GCM, Android
+Portal address, MAC and device IDs are typed on the device and stored encrypted (AES-GCM, Android
 Keystore key). Nothing is built into the app. Logs go through one redacting logger.
 
 "Open into the last channel" is off by default. When on, starting the app plays that channel.
@@ -120,7 +134,7 @@ on the TV instead.
 Settings → Connection check signs in and tries a few small requests, without asking for a stream or the
 channel list. The report hides the portal address, MAC, tokens and IDs, so it can be shared.
 
-## Portal URL
+## Portal address
 
 `…/c/`, `…/stalker_portal/` and `…/ministra/` become `…/server/load.php`. A URL ending in
 `.php` (for example `…/portal.php`) is used exactly as typed.
@@ -139,7 +153,7 @@ Settings → Advanced request identity (`IdentityDefaults` in the source).
 - `create_link` is called only when you press play or change channel; zapping waits until you stop
   pressing, and the previous stream is released first.
 - The channel cache (including each channel's `cmd`) sits unencrypted in the app's private database.
-  It is wiped when the portal URL or MAC changes.
+  It is wiped when the portal address or MAC changes.
 
 ## Stream handling
 

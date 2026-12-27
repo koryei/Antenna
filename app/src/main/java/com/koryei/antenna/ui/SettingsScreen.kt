@@ -58,7 +58,7 @@ private class Field(
 
 private val portalFields = listOf(
     Field(
-        "Portal URL", { it.portalUrl },
+        "Portal address", { it.portalUrl },
         { s, v -> if (v.isEmpty() || PortalUrl.normalize(v) != null) s.copy(portalUrl = v) else null },
         help = { s -> PortalUrl.normalize(s.portalUrl)?.let { "Will call ${it.load}" } }, about = "The address your provider gave you. It often ends in /c/."),
     Field(
@@ -99,6 +99,10 @@ fun SettingsScreen(
     version: String,
     onUpdates: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
+    sound: Boolean,
+    onSound: (Boolean) -> Unit,
+    onWalkthrough: () -> Unit,
+    onCredits: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -113,7 +117,7 @@ fun SettingsScreen(
 
     val connect = {
         if (settings.isComplete) onDone()
-        else Toast.makeText(context, "Enter the portal URL and MAC address first", Toast.LENGTH_LONG).show()
+        else Toast.makeText(context, "Enter the portal address and MAC address first", Toast.LENGTH_LONG).show()
     }
 
     var about by remember { mutableStateOf("") }
@@ -175,6 +179,15 @@ fun SettingsScreen(
                 ) { onChange { it.copy(openLastChannel = !it.openLastChannel) } }
             }
             item {
+                SettingRow("How to use Antenna", "", Modifier.restorable("walkthrough").tells("Plays the walkthrough shown on the first start."), onWalkthrough)
+            }
+            item {
+                SettingRow(
+                    "Opening sound", if (sound) "On" else "Off",
+                    Modifier.restorable("sound").tells("The sound of the intro and of the walkthrough's voice."),
+                ) { onSound(!sound) }
+            }
+            item {
                 SettingRow(
                     "Check for updates", if (updates) "Ask me first" else "Off",
                     Modifier.restorable("updates").tells("Asks about once a week. Nothing is requested until you say yes."),
@@ -182,6 +195,9 @@ fun SettingsScreen(
             }
             item {
                 SettingRow("Update now", "", Modifier.restorable("updateNow").tells("Asks GitHub for the latest release."), onCheckUpdate)
+            }
+            item {
+                SettingRow("Credits", "", Modifier.restorable("credits").tells("Who made the pictures, sounds and typeface in Antenna."), onCredits)
             }
 
             item { Heading("Device details") }
